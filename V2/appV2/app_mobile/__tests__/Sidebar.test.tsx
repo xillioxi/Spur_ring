@@ -1,6 +1,7 @@
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, Alert } from 'react-native';
+import { AccessibilityInfo, Alert, Platform, Text } from 'react-native';
+import { RingSyncStatus } from '../src/components/RingSyncStatus';
 import { Sidebar } from '../src/components/Sidebar';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { selectionHaptic } from '../src/services/haptics';
@@ -9,6 +10,13 @@ import { useRecordingStore } from '../src/ring/store/useRecordingStore';
 import { phoneAudio } from '../src/services/phoneAudio';
 import { useRingStore } from '../src/ring/store/useRingStore';
 import { ringConnectionService } from '../src/ring/RingConnectionService';
+import { runChatTask } from '../src/services/chatApi';
+import { AgentDashboard } from '../src/components/AgentDashboard';
+
+jest.mock('../src/services/chatApi', () => ({
+  ...jest.requireActual('../src/services/chatApi'),
+  runChatTask: jest.fn(),
+}));
 
 jest.mock('../src/services/phoneAudio', () => ({
   phoneAudio: {
@@ -62,6 +70,27 @@ async function mountSidebar() {
   });
 }
 
+test('Android home replaces stale percentages when waiting for the ring or saving files', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  useRingStore.setState({status: 'syncing', syncStage: 'waiting', syncProgress: 1, resumingRecording: false});
+  await act(() => {
+    renderer = TestRenderer.create(<HomeScreen navigation={{navigate: jest.fn()} as never}
+      route={{key: 'home', name: 'Home'}} />);
+  });
+  const view = () => renderer.root.findByType(RingSyncStatus).findByType(Text).props.children;
+  expect(view()).toContain('Checking the ring for recordings');
+  expect(view()).not.toContain('1%');
+  await act(() => useRingStore.setState({syncStage: 'downloading', currentSyncFile: 1, totalSyncFiles: 3}));
+  expect(view()).toContain('Downloading recording 1 of 3 · 1%');
+  await act(() => useRingStore.setState({syncStage: 'waiting', resumingRecording: true}));
+  expect(view()).toContain('Waiting for the ring to resume');
+  expect(view()).not.toContain('1%');
+  await act(() => useRingStore.setState({syncStage: 'saving'}));
+  expect(view()).toContain('Finishing recording sync');
+  expect(view()).not.toContain('1%');
+  await act(() => useRingStore.setState({resumingRecording: false}));
+});
+
 test('home shows sync progress and retries failures without opening the device page', async () => {
   const navigate = jest.fn();
   useRingStore.setState({ status: 'syncing', syncProgress: 42 });
@@ -92,6 +121,29 @@ function button(label: string) {
     .findAll(node => node.props.accessibilityLabel === label)
     .find(node => node.props.accessibilityLabel === label)!;
 }
+function renderedText() {
+  return renderer.root.findAllByType(Text)
+    .flatMap(node => React.Children.toArray(node.props.children))
+    .filter(child => typeof child === 'string' || typeof child === 'number').join(' ');
+}
+test('Android sidebar opens the voice command debugger', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await mountSidebar();
+  await act(() => button('Voice command sessions').props.onPress());
+  expect(onNavigate).toHaveBeenLastCalledWith('VoiceCommandSessions');
+});
+test('Android sidebar counts people and standalone notes in Memory and counts audio separately', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await act(() => {
+    renderer = TestRenderer.create(
+      <Sidebar visible onClose={onClose} filter="memory" onFilter={onFilter} onNavigate={onNavigate}
+        counts={{ all: 27, notes: 2, recordings: 25 }} peopleCount={3} deviceLabel="未连接" online={false} />,
+    );
+  });
+  const rowText = (label: string) => button(label).findAllByType(Text).map(node => node.props.children);
+  expect(rowText('Memory')).toContain(5);
+  expect(rowText('录音记录')).toContain(25);
+});
 test('content selection gives one haptic, selects filter and closes', async () => {
   await mountSidebar();
   await act(() => button('创作空间').props.onPress());
@@ -117,6 +169,7 @@ test('all utility items navigate to real screens', async () => {
     ['新建笔记', 'Note'],
     ['手机录音', 'Recorder'],
     ['设置', 'Settings'],
+    ['Devices', 'Devices'],
     ['我的戒指，未连接', 'Device'],
   ]) {
     await act(() => button(label).props.onPress());
@@ -130,6 +183,108 @@ test('backdrop dismisses without navigation', async () => {
   expect(onNavigate).not.toHaveBeenCalled();
   expect(onFilter).not.toHaveBeenCalled();
 });
+
+test('Android Memory opens People and keeps standalone notes separate from recording-linked notes', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const navigate = jest.fn();
+  useNotesStore.setState({
+    notes: [
+      { id: 'note', title: 'Saved idea', text: 'Context', createdAt: 1 },
+      { id: 'linked', title: 'Ring title', text: 'Transcript', createdAt: 2, recordingUri: 'file:///ring.ogg' },
+    ],
+  });
+  useRecordingStore.setState({
+    files: [{ uri: 'file:///ring.ogg', name: 'ring.ogg', timestamp: 2, size: 1 }],
+  });
+  await act(() => {
+    renderer = TestRenderer.create(
+      <HomeScreen
+        navigation={{ navigate } as never}
+        route={{ key: 'home', name: 'Home' }}
+      />,
+    );
+  });
+
+  await act(() => button('Open sidebar').props.onPress());
+  for (const removed of ['Agent Workspace', '创作空间', 'Agent 邮箱', '新建笔记', '手机录音']) {
+    expect(button(removed)).toBeUndefined();
+  }
+  await act(() => button('Health').props.onPress());
+  expect(navigate).toHaveBeenLastCalledWith('Health');
+
+  await act(() => button('Open sidebar').props.onPress());
+  await act(() => button('Memory').props.onPress());
+  expect(button('Add person')).toBeDefined();
+  expect(renderedText()).not.toContain('Ring title');
+  expect(renderedText()).not.toContain('ElevenLabs');
+  await act(() => button('Notes').props.onPress());
+  expect(renderedText()).toContain('Saved idea');
+  expect(renderedText()).not.toContain('Ring title');
+  await act(() => button('Open note Saved idea').props.onPress());
+  expect(navigate).toHaveBeenLastCalledWith('Note', { id: 'note' });
+  await act(() => renderer.root.findByType(Sidebar).props.onFilter('recordings'));
+  expect(renderedText()).toContain('Ring title');
+  expect(renderedText()).not.toContain('Saved idea');
+
+  await act(() => button('返回首页').props.onPress());
+  expect(button('Open sidebar')).toBeDefined();
+});
+
+test('Android Recordings mounts a small window of audio entries and excludes standalone notes', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const files = Array.from({length: 1200}, (_, i) => ({
+    uri: 'file:///voice-recordings/' + i + '.ogg',
+    name: i + '.ogg', displayTitle: 'Archive ' + i, timestamp: i + 1, size: 12,
+  }));
+  useRecordingStore.setState({files});
+  const navigate = jest.fn();
+  await act(() => {
+    renderer = TestRenderer.create(<HomeScreen navigation={{navigate} as never} route={{key: 'home', name: 'Home'}} />);
+  });
+  await act(() => button('Open sidebar').props.onPress());
+  await act(() => button('录音记录').props.onPress());
+  const archive = () => renderer.root.findAll(node =>
+    node.props.testID === 'recordings-archive-list' && Array.isArray(node.props.data),
+  )[0].props.data;
+  const mounted = new Set(renderer.root.findAll(node =>
+    typeof node.props.accessibilityLabel === 'string' && node.props.accessibilityLabel.startsWith('查看 Archive '),
+  ).map(node => node.props.accessibilityLabel));
+  expect(archive()).toHaveLength(1200);
+  expect(mounted.has('查看 Archive 1199')).toBe(true);
+  expect(mounted.size).toBeLessThan(40);
+  expect(button('查看 Archive 0')).toBeUndefined();
+  await act(() => button('查看 Archive 1199').props.onPress());
+  expect(navigate).toHaveBeenLastCalledWith('Note', {recordingUri: files[1199].uri});
+
+  await act(() => useNotesStore.getState().save({id: 'new', title: 'New memory', text: '', createdAt: 1201}));
+  expect(archive()).toHaveLength(1200);
+  expect(button('查看 New memory')).toBeUndefined();
+});
+
+test('Android opens directly into chat and can continue a conversation from its sidebar', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  (runChatTask as jest.Mock).mockResolvedValue({ response: 'Answer', sources: [], artifacts: [] });
+  await act(async () => {
+    renderer = TestRenderer.create(<HomeScreen navigation={{ navigate: jest.fn() } as never}
+      route={{ key: 'home', name: 'Home' }} />);
+  });
+  expect(renderer.root.findAllByType(AgentDashboard)).toHaveLength(0);
+  for (const text of ['Plan my weekend', 'Meeting notes']) {
+    await act(() => button('New chat').props.onPress());
+    await act(() => button('Message Spur').props.onChangeText(text));
+    await act(async () => { button('Send message').props.onPress(); });
+  }
+  await act(() => button('Open sidebar').props.onPress());
+  await act(() => button('Plan my weekend').props.onPress());
+  await act(() => button('Message Spur').props.onChangeText('What about Sunday?'));
+  await act(async () => { button('Send message').props.onPress(); });
+  expect((runChatTask as jest.Mock).mock.lastCall[0]).toEqual([
+    { role: 'user', content: 'Plan my weekend' },
+    { role: 'assistant', content: 'Answer' },
+    { role: 'user', content: 'What about Sunday?' },
+  ]);
+});
+
 test('home filtering deduplicates recording notes and shows the right content', async () => {
   useNotesStore.setState({
     notes: [
@@ -172,7 +327,7 @@ test('home filtering deduplicates recording notes and shows the right content', 
   expect(JSON.stringify(renderer.toJSON())).toContain('新结尾等你采用');
   expect(tree).not.toContain('手机录音测试');
   await act(() => sidebar().props.onFilter('recordings'));
-  tree = JSON.stringify(renderer.toJSON());
+  tree = renderedText();
   expect(tree).toContain('录音笔记测试');
   expect(tree).toContain('手机录音测试');
   expect(tree).not.toContain('文字测试');

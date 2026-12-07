@@ -44,6 +44,28 @@ test('syncing an updated installation preserves one recording, recognition and A
     aiReplyState: 'done',
   });
 });
+test('rescanning the same directory does not notify library subscribers or rewrite transcripts', () => {
+  const store = useRecordingStore.getState();
+  store.merge([old]);
+  store.setTranscript(old.uri, 'Saved transcript');
+  const before = useRecordingStore.getState().files;
+  const changed = jest.fn();
+  const stop = useRecordingStore.subscribe(changed);
+  const written = jest.mocked(AsyncStorage.setItem);
+  written.mockClear();
+  try {
+    store.merge([fresh]);
+    expect(useRecordingStore.getState().files).toBe(before);
+    expect(changed).not.toHaveBeenCalled();
+    expect(written).not.toHaveBeenCalled();
+    store.merge([fresh, { ...old, uri: path('NEW', 'next.m4a'), name: 'next.m4a', timestamp: 2 }]);
+    expect(useRecordingStore.getState().files[1]).toBe(before[0]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(written).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+  }
+});
 test('old persisted duplicates are consolidated before automatic workers start', async () => {
   await AsyncStorage.setItem(
     'supr-recordings-v1',

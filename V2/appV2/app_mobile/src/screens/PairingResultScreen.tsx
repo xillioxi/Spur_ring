@@ -12,6 +12,7 @@ import { colors } from '../theme/tokens';
 type Props = NativeStackScreenProps<RootStackParamList, 'PairingResult'>;
 export function PairingResultScreen({ navigation, route }: Props) {
   const status = useRingStore(state => state.status);
+  const sdkError = useRingStore(state => state.errorMessage);
   const [error, setError] = useState('');
   const connect = useCallback(() => {
     setError('');
@@ -41,7 +42,7 @@ export function PairingResultScreen({ navigation, route }: Props) {
           {deviceDisplayName(route.params.device)}
         </Text>
         {!success && !failed && <ActivityIndicator color="#68795A" />}
-        <Text style={styles.error}>{error}</Text>
+        {failed && !success && <Text style={styles.error}>{sdkError || error}</Text>}
       </View>
       <PrimaryButton
         title={success ? '开始使用' : failed ? '重新连接' : '连接中…'}

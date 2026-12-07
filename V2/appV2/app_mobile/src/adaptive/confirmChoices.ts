@@ -12,12 +12,12 @@ function clean(value: string) {
 }
 
 function splitListed(prompt: string) {
-  const marked = prompt.match(/选项[:：]\s*([^。？?]*)/);
-  const example = prompt.match(/(?:比如|例如|如)[:：]?\s*([^。？?]{2,80})/);
+  const marked = prompt.match(/(?:选项|options)[:：]\s*([^。？?]*)/i);
+  const example = prompt.match(/(?:比如|例如|如|for example)[:：]?\s*([^。？?]{2,80})/i);
   const source = marked?.[1] || example?.[1];
   if (!source) return [];
   const parts = source
-    .split(/[、,，/]|或/)
+    .split(/[、,，/]|或|\s+or\s+/i)
     .map(part => part.replace(/[？?。]/g, '').trim())
     .filter(part => part.length > 0 && part.length <= 20);
   return parts.length >= 2 && parts.length <= 8 ? parts : [];
@@ -61,7 +61,7 @@ export function confirmGroups(reply = '', questions: string[] = []) {
   let inConfirm = false;
   reply.split('\n').forEach(line => {
     const plain = line.replace(/[*#_`>\-\s]/g, '');
-    if (/^待确认/.test(plain)) {
+    if (/^(待确认|questions|toconfirm|needsconfirmation)/i.test(plain)) {
       inConfirm = true;
       return;
     }
@@ -72,7 +72,7 @@ export function confirmGroups(reply = '', questions: string[] = []) {
     if (!text) return;
     if (
       inConfirm ||
-      /选项[:：]/.test(text) ||
+      /(?:选项|options)[:：]/i.test(text) ||
       /哪个平台|哪些平台|发布平台|需要确认|请确认|是否/.test(text)
     ) {
       prompts.push(text);

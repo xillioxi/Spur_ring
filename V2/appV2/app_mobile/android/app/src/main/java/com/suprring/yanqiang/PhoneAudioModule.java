@@ -20,9 +20,9 @@ public class PhoneAudioModule extends ReactContextBaseJavaModule implements Life
     @Override public String getName() { return "PhoneAudio"; }
     @ReactMethod public synchronized void start(Promise promise) {
         if (getReactApplicationContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            promise.reject("PERMISSION", "请在系统设置中允许麦克风权限"); return;
+            promise.reject("PERMISSION", "Allow microphone access in system settings."); return;
         }
-        if (pending != null) { promise.reject("BUSY", "请先结束当前录音"); return; }
+        if (pending != null) { promise.reject("BUSY", "Finish the current recording first."); return; }
         stopPlayer();
         started = System.currentTimeMillis(); failure = null;
         File folder = new File(getReactApplicationContext().getFilesDir(), "voice-recordings");
@@ -36,19 +36,19 @@ public class PhoneAudioModule extends ReactContextBaseJavaModule implements Life
             recorder.setMaxDuration(600000); recorder.setMaxFileSize(20L * 1024 * 1024);
             recorder.setOutputFile(pending.getAbsolutePath());
             recorder.setOnInfoListener((r, what, extra) -> { synchronized (this) { finish(); } });
-            recorder.setOnErrorListener((r, what, extra) -> { synchronized (this) { failure = "录音被中断，请重新录制"; finish(); } });
+            recorder.setOnErrorListener((r, what, extra) -> { synchronized (this) { failure = "Recording interrupted. Record again."; finish(); } });
             recorder.prepare(); recorder.start(); promise.resolve(null);
-        } catch (Exception e) { discard(); promise.reject("RECORD", "无法启动录音，请检查麦克风是否被占用"); }
+        } catch (Exception e) { discard(); promise.reject("RECORD", "Couldn’t start recording. Check whether another app is using the microphone."); }
     }
     private void finish() {
         if (recorder == null) return;
-        try { recorder.stop(); } catch (RuntimeException e) { failure = "录音过短或已中断，请重新录制"; }
+        try { recorder.stop(); } catch (RuntimeException e) { failure = "Recording too short or interrupted. Record again."; }
         finally { recorder.release(); recorder = null; }
     }
     @ReactMethod public synchronized void stop(Promise promise) {
         finish();
         if (pending == null || failure != null || pending.length() == 0) {
-            String message = failure == null ? "没有有效录音，请重新录制" : failure;
+            String message = failure == null ? "No audio captured. Record again." : failure;
             discard(); promise.reject("RECORD", message); return;
         }
         WritableMap result = Arguments.createMap();
@@ -59,7 +59,7 @@ public class PhoneAudioModule extends ReactContextBaseJavaModule implements Life
     private void discard() { finish(); if (pending != null) pending.delete(); pending = null; failure = null; }
     @ReactMethod public synchronized void cancel(Promise promise) { discard(); promise.resolve(null); }
     @ReactMethod public synchronized void play(String uri, Promise promise) {
-        if (pending != null) { promise.reject("BUSY", "请先结束录音"); return; }
+        if (pending != null) { promise.reject("BUSY", "Finish recording first."); return; }
         stopPlayer();
         try {
             File file = new File(android.net.Uri.parse(uri).getPath()).getCanonicalFile();
@@ -68,7 +68,7 @@ public class PhoneAudioModule extends ReactContextBaseJavaModule implements Life
             player = new MediaPlayer(); player.setDataSource(file.getAbsolutePath()); player.prepare(); player.start();
             player.setOnCompletionListener(p -> { synchronized (this) { stopPlayer(); } });
             promise.resolve(null);
-        } catch (Exception e) { stopPlayer(); promise.reject("PLAY", "无法播放本地录音"); }
+        } catch (Exception e) { stopPlayer(); promise.reject("PLAY", "Couldn’t play the saved recording."); }
     }
     private void stopPlayer() { if (player != null) { player.release(); player = null; } }
     @ReactMethod public synchronized void stopPlayback() { stopPlayer(); }
@@ -80,9 +80,10 @@ public class PhoneAudioModule extends ReactContextBaseJavaModule implements Life
             File folder = new File(getReactApplicationContext().getFilesDir(), "voice-recordings").getCanonicalFile();
             if (!folder.equals(file.getParentFile()) || file.isDirectory() || (pending != null && file.equals(pending.getCanonicalFile()))) throw new Exception();
             stopPlayer();
-            if (file.exists() && !file.delete()) { promise.reject("DELETE", "录音删除失败，请重试"); return; }
+            if (file.exists() && !file.delete()) { promise.reject("DELETE", "Couldn’t delete the recording. Try again."); return; }
+            RingMessageNotifications.removed(getReactApplicationContext(), file);
             promise.resolve(null);
-        } catch (Exception e) { promise.reject("DELETE", "只能删除已保存的本机录音"); }
+        } catch (Exception e) { promise.reject("DELETE", "Only local recordings can be deleted."); }
     }
     @Override public synchronized void onHostPause() { finish(); stopPlayer(); }
     @Override public void onHostResume() {}

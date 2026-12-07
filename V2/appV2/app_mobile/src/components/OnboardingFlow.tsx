@@ -172,7 +172,7 @@ export function OnboardingFlow({
             <Icon name="back" color="#657E8D" />
           </Pressable>
           <View
-            accessibilityLabel={`第 ${step + 1} 步，共 ${total} 步`}
+            accessibilityLabel={Platform.OS === 'android' ? `Step ${step + 1} of ${total}` : `第 ${step + 1} 步，共 ${total} 步`}
             style={styles.track}
           >
             <View
@@ -320,11 +320,11 @@ export function OnboardingFlow({
               <View style={styles.permissions}>
                 <PermissionCard
                   icon="mic"
-                  title="声音与本机转写"
+                  title={Platform.OS === 'android' ? '声音与录音' : '声音与本机转写'}
                   description={
                     Platform.OS === 'ios'
                       ? '麦克风记录想法，Apple Speech 在本机转成文字，音频不上传。'
-                      : '麦克风记录想法；Android 录音文件本机转写暂未接入。'
+                      : '麦克风记录想法；在录音记录中可选择录音交给 ElevenLabs 转写。'
                   }
                   status={
                     permissions

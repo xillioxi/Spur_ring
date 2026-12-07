@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B99A48E813494093AB230003 /* SpurDevices.m in Sources */ = {isa = PBXBuildFile; fileRef = B99A48E813494093AB230001 /* SpurDevices.m */; };
+		98C5A97A66A34DFD9F7B6052 /* SpurMcpHttp.m in Sources */ = {isa = PBXBuildFile; fileRef = 98C5A97A66A34DFD9F7B6051 /* SpurMcpHttp.m */; };
+		B99A48E813494093AB230004 /* SpurDeviceBeacon.swift in Sources */ = {isa = PBXBuildFile; fileRef = B99A48E813494093AB230002 /* SpurDeviceBeacon.swift */; };
 		0C80B921A6F3F58F76C31292 /* libPods-SuprRing.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-SuprRing.a */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		3CD7690757921195A9B7136B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
@@ -15,6 +18,9 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		B99A48E813494093AB230001 /* SpurDevices.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = SpurDevices.m; path = SuprRing/SpurDevices.m; sourceTree = "<group>"; };
+		98C5A97A66A34DFD9F7B6051 /* SpurMcpHttp.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = SpurMcpHttp.m; path = SuprRing/SpurMcpHttp.m; sourceTree = "<group>"; };
+		B99A48E813494093AB230002 /* SpurDeviceBeacon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SpurDeviceBeacon.swift; path = SuprRing/SpurDeviceBeacon.swift; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* SuprRing.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SuprRing.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = SuprRing/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = SuprRing/Info.plist; sourceTree = "<group>"; };
@@ -44,6 +50,9 @@
 			children = (
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
+				B99A48E813494093AB230001 /* SpurDevices.m */,
+				98C5A97A66A34DFD9F7B6051 /* SpurMcpHttp.m */,
+				B99A48E813494093AB230002 /* SpurDeviceBeacon.swift */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
@@ -247,6 +256,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
+				B99A48E813494093AB230003 /* SpurDevices.m in Sources */,
+				98C5A97A66A34DFD9F7B6052 /* SpurMcpHttp.m in Sources */,
+				B99A48E813494093AB230004 /* SpurDeviceBeacon.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

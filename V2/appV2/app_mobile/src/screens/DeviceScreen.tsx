@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { RingSyncStatus } from '../components/RingSyncStatus';
 import { Icon } from '../components/Icon';
 import type { RootStackParamList } from '../navigation/types';
 import { ringConnectionService } from '../ring/RingConnectionService';
@@ -11,7 +12,7 @@ import { deviceDisplayName } from '../ring/deviceDisplayName';
 import { connectionLabels } from './HomeScreen';
 type Props = NativeStackScreenProps<RootStackParamList, 'Device'>;
 export function DeviceScreen({ navigation }: Props) {
-  const { status, selectedDevice, errorMessage, syncProgress } = useRingStore();
+  const { status, selectedDevice, errorMessage, syncError } = useRingStore();
   const [busy, setBusy] = useState(false);
   const online = ['connected', 'recording', 'syncing'].includes(status);
   const pending = ['connecting', 'authenticating', 'syncing'].includes(status);
@@ -34,12 +35,13 @@ export function DeviceScreen({ navigation }: Props) {
         <Text style={styles.address}>{selectedDevice?.id}</Text>
       </View>
       {status === 'syncing' && (
-        <Text style={styles.status}>正在下载录音 · {syncProgress}%</Text>
+        <RingSyncStatus style={styles.status} device />
       )}
+      {status === 'connected' && !!syncError && <Text style={styles.error}>{syncError}</Text>}
       {!!errorMessage && <Text style={styles.error}>{errorMessage}</Text>}
       {online ? (
         <PrimaryButton
-          title={status === 'syncing' ? '录音同步中…' : '同步戒指录音'}
+          title={status === 'syncing' ? '录音同步中…' : syncError ? '重试戒指录音同步' : '同步戒指录音'}
           disabled={busy || status !== 'connected'}
           onPress={() => action(() => ringConnectionService.syncRecordings())}
         />

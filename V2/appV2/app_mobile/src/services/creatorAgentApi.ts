@@ -1,10 +1,13 @@
+import { NativeModules } from 'react-native';
 import { postCreatorAgentChat } from './creatorAgentTransport';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { NativeModules } from 'react-native';
+import { identityStore } from './identityStore';
+import { displayStatus } from '../ring/displayStatus';
 import { URL } from 'react-native-url-polyfill';
 
 const CREATOR_AGENT_URL_KEY = 'spur-v2-creator-agent-url';
-const PRODUCTION_CREATOR_AGENT_URL = '';
+// The deployed creator-agent origin is also used by V2/web/cloud-bridge.mjs.
+const PRODUCTION_CREATOR_AGENT_URL = 'https://api.hispurring.com';
 const CREATOR_AGENT_TOKEN_SCOPE = 'spur-creator-agent-bearer-v1:';
 const CREATOR_AGENT_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const POLL_INTERVAL_MS = 2000;
@@ -24,17 +27,6 @@ export type CreatorAgentResult = {
   sources: CreatorAgentSource[];
   artifacts: CreatorAgentArtifact[];
 };
-
-function identityStore() {
-  const identity = NativeModules.SpurIdentity;
-  if (!identity?.read || !identity?.write) {
-    throw new Error('此版本没有安全凭据存储模块，请更新 Spur App');
-  }
-  return identity as {
-    read(scope: string): Promise<string | null>;
-    write(scope: string, value: string): Promise<boolean>;
-  };
-}
 
 function tokenScope(base: string) {
   return `${CREATOR_AGENT_TOKEN_SCOPE}${normalizeCreatorAgentUrl(base)}`;
@@ -207,7 +199,7 @@ export async function testCreatorAgentConnection(
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.status !== 'ready') {
     throw new Error(
-      data?.error || `Personal Agent 暂不可用（${response.status}）`,
+      displayStatus(data?.error, `Personal Agent 暂不可用（${response.status}）`),
     );
   }
 }
@@ -239,7 +231,7 @@ function progressLabel(task: any) {
   const activeStep = task?.plan?.steps?.find(
     (step: { status?: string }) => step.status === 'in_progress',
   );
-  if (activeStep?.title) return activeStep.title;
+  if (activeStep?.title) return displayStatus(activeStep.title, 'Personal Agent 正在处理任务');
   if (task?.status === 'finished') return '任务完成，正在整理结果';
   if (task?.status === 'failed') return '任务未完成';
   return 'Personal Agent 正在处理任务';
@@ -327,7 +319,7 @@ export async function runCreatorAgentTask(input: {
       } else if (response.ok) result = data;
       else
         throw Object.assign(
-          new Error(data?.error || `任务提交失败（${response.status}）`),
+          new Error(displayStatus(data?.error, `任务提交失败（${response.status}）`)),
           { status: response.status },
         );
     } catch (error) {
@@ -362,7 +354,7 @@ export async function runCreatorAgentTask(input: {
           progress: progressLabel(task),
         });
         if (task.status === 'failed')
-          throw new Error(task.error || '云端任务执行失败');
+          throw new Error(displayStatus(task.error, '云端任务执行失败'));
         if (task.status === 'finished') {
           if (!task.result)
             throw new Error(

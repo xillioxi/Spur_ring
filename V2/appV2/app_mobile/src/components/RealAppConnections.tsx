@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { displayStatus } from '../ring/displayStatus';
 import {
   Alert,
   AppState,
@@ -208,10 +209,10 @@ export function RealAppConnections({
             {expanded === provider.id && (
               <View style={s.panel}>
                 <Text style={s.explanation}>
-                  {connection?.message ||
+                  {displayStatus(connection?.message,
                     (provider.id === 'youtube'
                       ? '通过 Google 官方页面选择自己的账号，授权读取频道和 Analytics。不会上传或修改视频。'
-                      : '通过 Notion 官方页面选择工作区与允许访问的页面，之后 Agent 才能读取或写入。')}
+                      : '通过 Notion 官方页面选择工作区与允许访问的页面，之后 Agent 才能读取或写入。'))}
                 </Text>
                 {!!connection && !connection.configured && (
                   <Text style={s.error}>

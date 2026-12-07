@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Spur</string>
+    <string name="spur_app_control_label">Spur ring controls</string>
+    <string name="spur_app_control_description">Use ring or chat commands to open a selected app, read its visible screen labels, tap, type, and scroll. During an agent task, Spur shares those labels with your selected model to complete your request.</string>
 </resources>

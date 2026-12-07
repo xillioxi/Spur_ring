@@ -8,6 +8,10 @@ type RingState = {
   selectedDevice: RingDevice | null;
   errorMessage: string | null;
   syncProgress: number;
+  syncStage: 'waiting' | 'downloading' | 'saving';
+  currentSyncFile: number;
+  totalSyncFiles: number;
+  resumingRecording: boolean;
   syncError: string | null;
   setSyncError: (message: string | null) => void;
   setSyncProgress: (progress: number) => void;
@@ -24,6 +28,10 @@ export const useRingStore = create<RingState>(set => ({
   selectedDevice: null,
   errorMessage: null,
   syncProgress: 0,
+  syncStage: 'waiting',
+  currentSyncFile: 0,
+  totalSyncFiles: 0,
+  resumingRecording: false,
   syncError: null,
   setSyncError: syncError => set({ syncError }),
   setSyncProgress: syncProgress => set({ syncProgress }),

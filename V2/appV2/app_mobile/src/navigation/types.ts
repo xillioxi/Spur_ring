@@ -10,6 +10,11 @@ export type RootStackParamList = {
   RingSearch: undefined;
   PairingResult: { device: RingDevice };
   Device: undefined;
+  Devices: undefined;
+  DeviceInventory: { id: string };
+  VoiceCommandSessions: undefined;
+  VoiceCommandSession: { id: string };
+  Health: undefined;
   Chat:
     | {
         initialText?: string;

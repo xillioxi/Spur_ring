@@ -1,0 +1,5 @@
+<resources>
+  <string name="payer">付款码</string>
+  <string name="collect">收款码</string>
+  <string name="scan">扫一扫</string>
+</resources>

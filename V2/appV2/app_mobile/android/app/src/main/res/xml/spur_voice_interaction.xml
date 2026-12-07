@@ -1,0 +1,5 @@
+<!-- Android 12+ requires a non-null recognitionService attribute but ignores its value. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.suprring.assistant.SpurSessionService"
+    android:recognitionService="unusedOnAndroid12AndNewer"
+    android:supportsAssist="true" />

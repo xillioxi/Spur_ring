@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="spur_launcher_blue">#0059F4</color>
+    <item type="mipmap" name="spur_round_app_icon">@mipmap/supr_launcher_round</item>
+</resources>

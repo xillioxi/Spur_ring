@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 import { useRecordingStore } from '../ring/store/useRecordingStore';
 import { phoneAudio } from './phoneAudio';
@@ -30,6 +30,23 @@ export function retryLocalRecognition() {
 
 // One local recognition task at a time. Audio is never uploaded.
 export function startAutomaticRecognition() {
+  // Android cloud transcription starts from the selected recording.
+  if (Platform.OS === 'android') {
+    const resetInterrupted = () =>
+      useRecordingStore
+        .getState()
+        .files.filter(file => file.recognitionState === 'working')
+        .forEach(file =>
+          useRecordingStore
+            .getState()
+            .setRecognition(file.uri, { recognitionState: undefined }),
+        );
+    if (useRecordingStore.persist.hasHydrated()) {
+      resetInterrupted();
+      return () => {};
+    }
+    return useRecordingStore.persist.onFinishHydration(resetInterrupted);
+  }
   const recover = () =>
     useRecordingStore
       .getState()

@@ -1,0 +1,4 @@
+<resources>
+    <!-- Android 7–11 use ACTION_ASSIST so the user's system speech recognizer stays available. -->
+    <bool name="enable_voice_session">false</bool>
+</resources>

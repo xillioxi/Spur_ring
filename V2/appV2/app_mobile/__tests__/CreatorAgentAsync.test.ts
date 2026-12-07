@@ -1,6 +1,7 @@
 import { NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { runCreatorAgentTask } from '../src/services/creatorAgentApi';
+import { runChatTask } from '../src/services/chatApi';
 import { postCreatorAgentChat } from '../src/services/creatorAgentTransport';
 jest.mock('../src/services/creatorAgentTransport', () => ({
   postCreatorAgentChat: jest.fn(),
@@ -31,6 +32,30 @@ function response(status: number, data: unknown) {
     json: async () => data,
   } as Response;
 }
+test.each([
+  [null, 'https://api.hispurring.com'],
+  ['https://team.example.test/', 'https://team.example.test'],
+])('release chat sends typed turns through the harness with saved URL %s', async (saved, origin) => {
+  const env = globalThis as typeof globalThis & { __DEV__: boolean };
+  const previous = env.__DEV__;
+  env.__DEV__ = false;
+  try {
+    (AsyncStorage.getItem as jest.Mock).mockResolvedValue(saved);
+    (postCreatorAgentChat as jest.Mock).mockResolvedValue(response(200, result));
+    const messages = [{ role: 'user', content: 'Make a draft' }] as const;
+    const turn = await runChatTask([...messages], '', new AbortController().signal);
+
+    expect(turn.response).toBe(result.response);
+    expect(postCreatorAgentChat).toHaveBeenCalledTimes(1);
+    const [url, headers, payload] = (postCreatorAgentChat as jest.Mock).mock.calls[0];
+    expect(url).toBe(origin + '/api/creator-agent/chat');
+    expect(headers.Authorization).toBe('Bearer ' + 'a'.repeat(43));
+    expect(JSON.parse(payload).message).toContain(JSON.stringify(messages));
+  } finally {
+    env.__DEV__ = previous;
+  }
+});
+
 test('submits once, polls through a long task and receives its persisted answer', async () => {
   (postCreatorAgentChat as jest.Mock).mockResolvedValue(
     response(202, { runId: id }),

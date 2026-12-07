@@ -4,6 +4,7 @@ import {
   AccessibilityInfo,
   Animated,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,17 +21,35 @@ import { selectionHaptic } from '../services/haptics';
 import { Icon } from './Icon';
 import { useProfileStore } from '../profile/profileStore';
 import { ProfileAvatar } from './ProfileAvatar';
+import { conversationTitle, selectConversation, useConversations } from '../services/conversations';
 
-export type ContentFilter = 'all' | 'notes' | 'recordings';
+export type ContentFilter = 'all' | 'notes' | 'recordings' | 'memory';
 export const filterLabels: Record<ContentFilter, string> = {
   all: 'Agent Workspace',
   notes: '创作空间',
   recordings: '录音记录',
+  memory: 'Memory',
 };
+const filterIcons: Record<ContentFilter, string> = {
+  all: 'sparkles',
+  notes: 'workspace',
+  recordings: 'wave',
+  memory: 'users',
+};
+const androidFilters: ContentFilter[] = ['memory', 'recordings'];
+const iosFilters: ContentFilter[] = ['all', 'notes', 'recordings'];
+const iosShortcuts = [
+  { label: '新建笔记', icon: 'plus', destination: 'Note' },
+  { label: 'Agent 邮箱', icon: 'mail', destination: 'AgentMailbox' },
+  { label: '手机录音', icon: 'mic', destination: 'Recorder' },
+] as const;
 type Destination =
   | 'AgentMailbox'
   | 'ConnectApps'
   | 'Device'
+  | 'Devices'
+  | 'VoiceCommandSessions'
+  | 'Health'
   | 'Chat'
   | 'Note'
   | 'Recorder'
@@ -39,7 +58,8 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   filter: ContentFilter;
-  counts: Record<ContentFilter, number>;
+  counts: Record<Exclude<ContentFilter, 'memory'>, number>;
+  peopleCount?: number;
   onFilter: (filter: ContentFilter) => void;
   onNavigate: (destination: Destination) => void;
   deviceLabel: string;
@@ -47,6 +67,7 @@ type Props = {
 };
 
 export function Sidebar(props: Props) {
+  const isAndroid = Platform.OS === 'android';
   const unreadMail = useMailNotificationStore(state => state.unreadCount);
   const profile = useProfileStore(state => state.profile);
   const { width } = useWindowDimensions();
@@ -130,7 +151,7 @@ export function Sidebar(props: Props) {
                   ]}
                 >
                   <Icon name="ring" size={17} />
-                  <Text style={styles.deviceText}>设备</Text>
+                  <Text style={styles.deviceText}>{isAndroid ? 'My ring' : '我的戒指'}</Text>
                   <View style={[styles.dot, props.online && styles.online]} />
                 </Pressable>
                 <Pressable
@@ -143,12 +164,40 @@ export function Sidebar(props: Props) {
                 </Pressable>
               </View>
               <ScrollView contentContainerStyle={styles.scroll}>
-                <Text style={styles.wordmark}>
+                {!isAndroid && <><Text style={styles.wordmark}>
                   SPUR<Text style={styles.wordmarkLight}> / </Text>
                 </Text>
                 <Text style={styles.subtitle}>灵感、声音，都有归处。</Text>
-                <Text style={styles.section}>我的内容</Text>
-                {(['all', 'notes', 'recordings'] as ContentFilter[]).map(
+                <Text style={styles.section}>我的内容</Text></>}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Devices"
+                  onPress={() => select(() => props.onNavigate('Devices'))}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <Icon name="devices" size={20} /><Text style={styles.label}>Devices</Text>
+                </Pressable>
+                {isAndroid && (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Start a new chat" style={styles.row}
+                    onPress={() => select(() => { selectConversation(null); props.onFilter('all'); })}>
+                    <Icon name="compose" size={20} /><Text style={styles.label}>New chat</Text>
+                  </Pressable>
+                )}
+                {isAndroid && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Health"
+                    onPress={() => select(() => props.onNavigate('Health'))}
+                    style={({ pressed }) => [
+                      styles.row,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Icon name="health" size={20} />
+                    <Text style={styles.label}>Health</Text>
+                  </Pressable>
+                )}
+                {(isAndroid ? androidFilters : iosFilters).map(
                   filter => (
                     <Pressable
                       key={filter}
@@ -162,16 +211,7 @@ export function Sidebar(props: Props) {
                         pressed && styles.pressed,
                       ]}
                     >
-                      <Icon
-                        name={
-                          filter === 'all'
-                            ? 'sparkles'
-                            : filter === 'notes'
-                            ? 'workspace'
-                            : 'wave'
-                        }
-                        size={20}
-                      />
+                      <Icon name={filterIcons[filter]} size={20} />
                       <Text
                         style={[
                           styles.label,
@@ -180,8 +220,10 @@ export function Sidebar(props: Props) {
                       >
                         {filterLabels[filter]}
                       </Text>
-                      {filter !== 'notes' && (
-                        <Text style={styles.count}>{props.counts[filter]}</Text>
+                      {filter !== 'notes' && (filter !== 'memory' || props.peopleCount !== undefined) && (
+                        <Text style={styles.count}>
+                          {filter === 'memory' ? props.counts.notes + (props.peopleCount ?? 0) : props.counts[filter]}
+                        </Text>
                       )}
                       {props.filter === filter && (
                         <View style={styles.selectionDot} />
@@ -202,7 +244,7 @@ export function Sidebar(props: Props) {
                   <Icon name="link" size={20} />
                   <Text style={styles.label}>连接应用</Text>
                 </Pressable>
-                <Pressable
+                {!isAndroid && <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Spur AI"
                   onPress={() => select(() => props.onNavigate('Chat'))}
@@ -214,46 +256,37 @@ export function Sidebar(props: Props) {
                   <Icon name="sparkles" size={20} color="#A16C50" />
                   <Text style={styles.label}>Spur AI</Text>
                   <Text style={styles.caption}>一起理清想法</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="新建笔记"
-                  onPress={() => select(() => props.onNavigate('Note'))}
-                  style={({ pressed }) => [
-                    styles.row,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Icon name="plus" size={20} />
-                  <Text style={styles.label}>新建笔记</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Agent 邮箱"
-                  onPress={() => select(() => props.onNavigate('AgentMailbox'))}
-                  style={({ pressed }) => [
-                    styles.row,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Icon name="mail" size={20} />
-                  <Text style={styles.label}>Agent 邮箱</Text>
-                  {unreadMail > 0 && (
-                    <Text style={styles.caption}>{unreadMail} 未读</Text>
-                  )}
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="手机录音"
-                  onPress={() => select(() => props.onNavigate('Recorder'))}
-                  style={({ pressed }) => [
-                    styles.row,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Icon name="mic" size={20} />
-                  <Text style={styles.label}>手机录音</Text>
-                </Pressable>
+                </Pressable>}
+                {isAndroid && (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Voice command sessions"
+                    onPress={() => select(() => props.onNavigate('VoiceCommandSessions'))}
+                    style={({pressed}) => [styles.row, pressed && styles.pressed]}>
+                    <Icon name="clock" size={20} />
+                    <Text style={styles.label}>Voice command sessions</Text>
+                  </Pressable>
+                )}
+                {isAndroid && <ConversationList onSelect={id => select(() => {
+                  selectConversation(id);
+                  props.onFilter('all');
+                })} />}
+                {!isAndroid && iosShortcuts.map(({ label, icon, destination }) => (
+                  <Pressable
+                    key={destination}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    onPress={() => select(() => props.onNavigate(destination))}
+                    style={({ pressed }) => [
+                      styles.row,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Icon name={icon} size={20} />
+                    <Text style={styles.label}>{label}</Text>
+                    {destination === 'AgentMailbox' && unreadMail > 0 && (
+                      <Text style={styles.caption}>{unreadMail} 未读</Text>
+                    )}
+                  </Pressable>
+                ))}
               </ScrollView>
               <View style={styles.footer}>
                 <Pressable
@@ -275,7 +308,7 @@ export function Sidebar(props: Props) {
                       {profile.name || '我的 Spur'}
                     </Text>
                     <Text style={styles.profileDetail}>
-                      本地空间 · {props.counts.all} 条记录
+                      本地空间 · {props.counts.all + (props.peopleCount ?? 0)} 条记录
                     </Text>
                   </View>
                   <Icon name="settings" size={20} color="#777D70" />
@@ -290,6 +323,23 @@ export function Sidebar(props: Props) {
       </SafeAreaProvider>
     </Modal>
   );
+}
+function ConversationList({ onSelect }: { onSelect: (id: string) => void }) {
+  const threads = useConversations(s => s.threads);
+  const active = useConversations(s => s.active);
+  const recent = Object.values(threads).sort((a, b) => b.updated - a.updated);
+  if (!recent.length) return null;
+  return <>
+    <View style={styles.separator} />
+    <Text style={styles.section} accessibilityRole="header">Conversations</Text>
+    {recent.map(thread => (
+      <Pressable key={thread.id} accessibilityRole="button" accessibilityLabel={conversationTitle(thread)}
+        accessibilityState={{ selected: active === thread.id }} onPress={() => onSelect(thread.id)}
+        style={[styles.row, active === thread.id && styles.selected]}>
+        <Icon name="chat" size={18} /><Text numberOfLines={1} style={styles.label}>{conversationTitle(thread)}</Text>
+      </Pressable>
+    ))}
+  </>;
 }
 const styles = StyleSheet.create({
   overlay: { flex: 1 },

@@ -2,6 +2,29 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
+    inputs.dir(file("../../localization"))
+}
+
+// Keep Metro on the real path when native builds use a Windows subst drive.
+def metroProjectRoot = findProperty('metroProjectRoot')
+if (metroProjectRoot) {
+  afterEvaluate {
+    tasks.withType(com.facebook.react.tasks.BundleHermesCTask).configureEach {
+        def originalRoot = root.get().asFile.toPath()
+        [jsBundleDir, resourcesDir, jsIntermediateSourceMapsDir, jsSourceMapsDir].each { output ->
+            def relativePath = originalRoot.relativize(output.get().asFile.toPath()).toString()
+            output.set(new File(metroProjectRoot, relativePath))
+        }
+        root.set(file(metroProjectRoot))
+        cliFile.set(file("${metroProjectRoot}/node_modules/react-native/cli.js"))
+        reactNativeDir.set(file("${metroProjectRoot}/node_modules/react-native"))
+        entryFile.set(file("${metroProjectRoot}/${project.findProperty('spurQaEntry') ?: 'index.js'}"))
+        bundleConfig.set(file("${metroProjectRoot}/metro.config.js"))
+    }
+  }
+}
+
 /**
  * This is the configuration block to customize your React Native Android app.
  * By default you don't need to apply any configuration, just uncomment the lines you need.
@@ -73,6 +96,14 @@ def enableProguardInReleaseBuilds = false
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
+    // Only an explicitly provisioned private APK includes a Poe credential.
+    if (project.hasProperty('spurPrivateChatAssets')) {
+        def privateAssets = file(project.property('spurPrivateChatAssets'))
+        if (!new File(privateAssets, 'spur-private/poe').isFile()) {
+            throw new GradleException('The private Poe asset is missing.')
+        }
+        sourceSets.release.assets.srcDir(privateAssets)
+    }
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
@@ -82,8 +113,8 @@ android {
         applicationId "com.suprring"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 154
+        versionName "1.0.54"
     }
     signingConfigs {
         debug {

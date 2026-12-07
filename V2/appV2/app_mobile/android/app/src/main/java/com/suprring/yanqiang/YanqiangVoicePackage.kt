@@ -4,6 +4,11 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.uimanager.ViewManager
+import com.suprring.assistant.SpurAssistantModule
+import com.suprring.assistant.SpurPhoneActionsModule
+import com.suprring.assistant.SpurTranscriptOverlayModule
+import com.suprring.devices.SpurDevicesModule
+import com.suprring.devices.SpurMcpHttp
 
 class YanqiangVoicePackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
@@ -12,6 +17,11 @@ class YanqiangVoicePackage : ReactPackage {
       PhoneAudioModule(reactContext),
       SpurFeedbackModule(reactContext),
       SpurIdentityModule(reactContext),
+      SpurAssistantModule(reactContext),
+      SpurPhoneActionsModule(reactContext),
+      SpurTranscriptOverlayModule(reactContext),
+      SpurDevicesModule(reactContext),
+      SpurMcpHttp(reactContext),
     )
   }
 

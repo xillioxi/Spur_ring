@@ -2,12 +2,13 @@ import { paper } from '../creatorSpace/ui';
 import { CreatorSpace } from '../creatorSpace/CreatorSpace';
 import { useMailNotificationStore } from '../services/mailNotifications';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useEffect, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Pressable,
-  ScrollView,
+  FlatList,
   StyleSheet,
   Text,
   KeyboardAvoidingView,
@@ -21,16 +22,22 @@ import { Sidebar, filterLabels } from '../components/Sidebar';
 import type { ContentFilter } from '../components/Sidebar';
 import { selectionHaptic } from '../services/haptics';
 import type { RootStackParamList } from '../navigation/types';
-import { useNotesStore } from '../notes/useNotesStore';
+import { useNotesStore, type Note } from '../notes/useNotesStore';
 import { ringConnectionService } from '../ring/RingConnectionService';
 import { useRingStore } from '../ring/store/useRingStore';
+import { RingSyncStatus } from '../components/RingSyncStatus';
 import { useRecordingStore } from '../ring/store/useRecordingStore';
 import { colors } from '../theme/tokens';
 import { recordingTitle, isAudioFilename } from '../ring/recordingTitle';
 import { confirmDeleteEntry } from '../services/confirmDeleteEntry';
-import { sameRecording } from '../ring/recordingIdentity';
-import { AgentDashboard } from '../components/AgentDashboard';
+import { recordingKey } from '../ring/recordingIdentity';
+import type { RingRecording } from '../ring/types';
+import { AgentDashboard, type AgentEntry } from '../components/AgentDashboard';
+import { ConversationHeader, ConversationView } from '../components/ConversationView';
 import { RecordingPipelineNotice } from '../components/RecordingPipelineNotice';
+import { PeopleMemory } from '../components/PeopleMemory';
+import { MemoryNotes } from '../components/MemoryNotes';
+import { loadPeopleCount, usePeopleStore } from '../memory/peopleStore';
 import { recordingCardStatus } from '../services/recordingInsight';
 
 export const connectionLabels = {
@@ -45,75 +52,120 @@ export const connectionLabels = {
   failed: '连接异常',
 };
 type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
+type ArchiveEntry = {
+  id: string;
+  time: number;
+  uri?: string;
+} & ({ note: Note; file?: RingRecording } | { note?: undefined; file: RingRecording });
+
+const emptyNotes: Note[] = [];
+const emptyFiles: RingRecording[] = [];
+
+function buildArchive(notes: Note[], files: RingRecording[]) {
+  const entries: ArchiveEntry[] = [];
+  const indexedFiles = new Map<string, RingRecording>();
+  for (const file of files) {
+    const key = recordingKey(file.uri);
+    if (!indexedFiles.has(key)) indexedFiles.set(key, file);
+  }
+  const linkedNotes = new Set<string>();
+  for (const note of notes) {
+    const key = note.recordingUri && recordingKey(note.recordingUri);
+    if (key && linkedNotes.has(key)) continue;
+    if (key) linkedNotes.add(key);
+    entries.push({
+      id: note.id,
+      time: note.createdAt,
+      uri: note.recordingUri,
+      note,
+      file: key ? indexedFiles.get(key) : undefined,
+    });
+  }
+  for (const [key, file] of indexedFiles) {
+    if (!linkedNotes.has(key)) entries.push({ id: file.uri, time: file.timestamp, uri: file.uri, file });
+  }
+  entries.sort((a, b) => b.time - a.time);
+  const recordings = entries.filter(entry => !!entry.uri);
+  return {
+    entries,
+    recordings,
+    counts: {
+      all: entries.length,
+      recordings: recordings.length,
+      notes: entries.length - recordings.length,
+    },
+  };
+}
+
+function cardDetails(entry: ArchiveEntry): AgentEntry {
+  if (entry.note) {
+    const { note, file } = entry;
+    return {
+      id: entry.id, time: entry.time, uri: entry.uri, file,
+      title: file && (isAudioFilename(note.title) || !note.title) ? recordingTitle(file) : note.title,
+      text: note.text.trim() || file?.transcript || '',
+    };
+  }
+  const { file } = entry;
+  return {
+    id: entry.id, time: entry.time, uri: entry.uri, file, title: recordingTitle(file),
+    text: file.transcript || `${file.source === 'phone' ? '手机录音已保存' : '戒指录音已同步'} · ${Platform.OS === 'android' ? 'ElevenLabs 转写' : '本机识别'}`,
+  };
+}
+
+function deleteArchiveCard(card: AgentEntry) {
+  selectionHaptic();
+  confirmDeleteEntry({ file: card.file, noteId: card.id, title: card.title });
+}
+
+function archiveKey(entry: ArchiveEntry) {
+  return entry.id;
+}
 export function HomeScreen({ navigation }: Props) {
+  const isAndroid = Platform.OS === 'android';
   const mailUnread = useMailNotificationStore(state => state.unreadCount);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [filter, setFilter] = useState<ContentFilter>('all');
   const status = useRingStore(state => state.status);
-  const syncProgress = useRingStore(state => state.syncProgress);
   const syncError = useRingStore(state => state.syncError);
-  const notes = useNotesStore(state => state.notes);
-  const files = useRecordingStore(state => state.files);
+  const needsArchive = !isAndroid || sidebarOpen || filter === 'recordings';
+  const notes = useNotesStore(state => needsArchive ? state.notes : emptyNotes);
+  const files = useRecordingStore(state => needsArchive ? state.files : emptyFiles);
+  const peopleCount = usePeopleStore(state => isAndroid && sidebarOpen ? state.count : undefined);
+  useEffect(() => {
+    if (isAndroid && sidebarOpen) void loadPeopleCount().catch(() => {});
+  }, [isAndroid, sidebarOpen]);
   useEffect(() => {
     ringConnectionService
       .reconnectLast()
       .catch(error => useRingStore.getState().setError(error.message));
   }, []);
-  const cards = [
-    ...notes
-      .filter(
-        (note, index) =>
-          !note.recordingUri ||
-          !notes
-            .slice(0, index)
-            .some(item => sameRecording(item.recordingUri, note.recordingUri)),
-      )
-      .map(note => {
-        const file = files.find(item =>
-          sameRecording(item.uri, note.recordingUri),
-        );
-        return {
-          id: note.id,
-          title:
-            file && (isAudioFilename(note.title) || !note.title)
-              ? recordingTitle(file)
-              : note.title,
-          text: note.text.trim() || file?.transcript || '',
-          time: note.createdAt,
-          uri: note.recordingUri,
-          file,
-        };
-      }),
-    ...files
-      .filter(
-        file => !notes.some(note => sameRecording(note.recordingUri, file.uri)),
-      )
-      .map(file => ({
-        id: file.uri,
-        title: recordingTitle(file),
-        text:
-          file.transcript ||
-          `${
-            file.source === 'phone' ? '手机录音已保存' : '戒指录音已同步'
-          } · 本机识别`,
-        time: file.timestamp,
-        uri: file.uri,
-        file,
-      })),
-  ].sort((a, b) => b.time - a.time);
-  const counts = {
-    all: cards.length,
-    notes: cards.filter(card => !card.uri).length,
-    recordings: cards.filter(card => !!card.uri).length,
-  };
-  const visibleCards = cards.filter(card => !!card.uri);
+  useEffect(() => {
+    if (!isAndroid || filter === 'all') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!navigation.isFocused()) return false;
+      setFilter('all');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [filter, isAndroid, navigation]);
+  const archive = useMemo(() => buildArchive(notes, files), [notes, files]);
+  const visibleCards = archive.recordings;
+  const dashboardEntries = useMemo(() => !isAndroid && filter === 'all'
+    ? archive.entries.map(cardDetails) : [], [archive.entries, filter, isAndroid]);
+  const openCard = useCallback((card: AgentEntry) => {
+    navigation.navigate('Note', card.uri ? { recordingUri: card.uri } : { id: card.id });
+  }, [navigation]);
+  const renderCard = useCallback(({ item }: { item: ArchiveEntry }) =>
+    <ArchiveCard {...item} onOpen={openCard} />, [openCard]);
   const online = ['connected', 'recording', 'syncing'].includes(status);
   const sidebar = (
     <Sidebar
       visible={sidebarOpen}
       onClose={() => setSidebarOpen(false)}
       filter={filter}
-      counts={counts}
+      counts={archive.counts}
+      peopleCount={peopleCount}
       onFilter={setFilter}
       onNavigate={destination => navigation.navigate(destination)}
       deviceLabel={connectionLabels[status]}
@@ -151,7 +203,9 @@ export function HomeScreen({ navigation }: Props) {
       style={styles.root}
     >
       <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-        {filter === 'all' ? (
+        {filter === 'all' && isAndroid ? (
+          <ConversationHeader open={() => setSidebarOpen(true)} />
+        ) : filter === 'all' ? (
           <View style={styles.todayToolbar}>
             <Pressable
               accessibilityRole="button"
@@ -162,19 +216,19 @@ export function HomeScreen({ navigation }: Props) {
                 spur<Text style={styles.brandDot}>.</Text>
               </Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`邮件通知，${mailUnread}封未读`}
-              onPress={() => navigation.navigate('AgentMailbox')}
-              style={styles.bell}
-            >
-              <Icon name="bell" size={23} />
-              {mailUnread > 0 && (
-                <Text style={styles.mailBadge}>
-                  {mailUnread > 99 ? '99+' : mailUnread}
-                </Text>
-              )}
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`邮件通知，${mailUnread}封未读`}
+                onPress={() => navigation.navigate('AgentMailbox')}
+                style={styles.bell}
+              >
+                <Icon name="bell" size={23} />
+                {mailUnread > 0 && (
+                  <Text style={styles.mailBadge}>
+                    {mailUnread > 99 ? '99+' : mailUnread}
+                  </Text>
+                )}
+              </Pressable>
           </View>
         ) : (
           <View style={styles.toolbar}>
@@ -189,9 +243,21 @@ export function HomeScreen({ navigation }: Props) {
             >
               <Icon name="menu" />
             </Pressable>
-            <Text style={styles.brand}>
-              SPUR <Text style={styles.brandLight}>RING</Text>
-            </Text>
+            {isAndroid ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="返回首页"
+                onPress={() => setFilter('all')}
+                style={styles.archiveBack}
+              >
+                <Icon name="back" size={16} />
+                <Text style={styles.brand}>首页</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.brand}>
+                SPUR <Text style={styles.brandLight}>RING</Text>
+              </Text>
+            )}
             <Pressable
               accessibilityLabel={`戒指${connectionLabels[status]}`}
               style={styles.deviceButton}
@@ -206,9 +272,7 @@ export function HomeScreen({ navigation }: Props) {
         {status === 'syncing' && (
           <View style={styles.syncHint} accessibilityLiveRegion="polite">
             <ActivityIndicator size="small" color="#7A896C" />
-            <Text style={styles.syncText}>
-              正在同步戒指录音 · {syncProgress}%
-            </Text>
+            <RingSyncStatus style={styles.syncText} />
           </View>
         )}
         {!!syncError && status !== 'syncing' && (
@@ -237,207 +301,106 @@ export function HomeScreen({ navigation }: Props) {
           style={styles.root}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {filter === 'all' ? (
+          {filter === 'all' && isAndroid ? (
+            <ConversationView />
+          ) : filter === 'memory' ? (
+            <PeopleMemory notesView={<MemoryNotes
+              onAdd={() => navigation.navigate('Note')}
+              onOpen={id => navigation.navigate('Note', { id })}
+            />} />
+          ) : filter === 'all' ? (
             <AgentDashboard
-              entries={cards}
+              entries={dashboardEntries}
               onUseFramework={initialText =>
                 navigation.navigate('Chat', { initialText, autoSend: false })
               }
-              onOpen={card =>
-                navigation.navigate(
-                  'Note',
-                  card.uri ? { recordingUri: card.uri } : { id: card.id },
-                )
+              onOpen={openCard}
+              onDelete={deleteArchiveCard}
+              onRecord={
+                isAndroid ? undefined : () => navigation.navigate('Recorder')
               }
-              onDelete={card => {
-                selectionHaptic();
-                confirmDeleteEntry({
-                  file: card.file,
-                  noteId: card.id,
-                  title: card.title,
-                });
-              }}
-              onRecord={() => navigation.navigate('Recorder')}
               onDevice={() => navigation.navigate('Device')}
               onSettings={() => navigation.navigate('Settings')}
-              onOpenMailbox={messageId =>
-                navigation.navigate('AgentMailbox', { messageId })
+              onOpenMailbox={
+                isAndroid
+                  ? undefined
+                  : messageId => navigation.navigate('AgentMailbox', { messageId })
               }
             />
           ) : (
             <>
-              <ScrollView
+              <FlatList
+                testID="recordings-archive-list"
+                data={visibleCards}
+                numColumns={2}
+                initialNumToRender={4}
+                maxToRenderPerBatch={4}
+                windowSize={5}
+                keyExtractor={archiveKey}
+                renderItem={renderCard}
                 keyboardShouldPersistTaps="handled"
+                columnWrapperStyle={styles.columns}
                 contentContainerStyle={styles.scroll}
-              >
-                {filter === 'recordings' && (
-                  <RecordingPipelineNotice
-                    onSettings={() => navigation.navigate('Settings')}
-                  />
-                )}
-                <>
-                  <View style={styles.headingRow}>
-                    <Text style={styles.heading}>{filterLabels[filter]}</Text>
-                    <Text style={styles.count}>
-                      {visibleCards.length} 条记录
+                ListHeaderComponent={
+                  <>
+                    <RecordingPipelineNotice onSettings={() => navigation.navigate('Settings')} />
+                    <View style={styles.headingRow}>
+                      <Text style={styles.heading}>{filterLabels[filter]}</Text>
+                      <Text style={styles.count}>{visibleCards.length} 条记录</Text>
+                    </View>
+                    {visibleCards.length > 0 && (
+                      <Text style={styles.manageHint}>留住值得的瞬间 · 长按卡片管理</Text>
+                    )}
+                  </>
+                }
+                ListEmptyComponent={
+                  <View style={styles.empty}>
+                    <View style={styles.emptyIcon}>
+                      <Icon name="note" size={42} color="#90998A" />
+                    </View>
+                    <Text style={styles.emptyTitle}>
+                      收藏每一个有声瞬间
                     </Text>
+                    <Text style={styles.emptyText}>
+                      {isAndroid
+                        ? '连接戒指同步录音。录音和转写内容都会在这里汇集。'
+                        : '连接戒指同步录音，或用手机开始录制。录音和转写内容都会在这里汇集。'}
+                    </Text>
+                    <Pressable
+                      style={styles.connectLink}
+                      onPress={() => navigation.navigate('Device')}
+                    >
+                      <Text style={styles.linkText}>连接我的录音戒指 ↗</Text>
+                    </Pressable>
                   </View>
-                  {visibleCards.length > 0 && (
-                    <Text style={styles.manageHint}>
-                      留住值得的瞬间 · 长按卡片管理
-                    </Text>
-                  )}
-                  {visibleCards.length ? (
-                    <View style={styles.columns}>
-                      {[0, 1].map(column => (
-                        <View key={column} style={styles.column}>
-                          {visibleCards
-                            .filter((_, i) => i % 2 === column)
-                            .map(card => (
-                              <Pressable
-                                key={card.id}
-                                accessibilityRole="button"
-                                accessibilityLabel={`查看 ${card.title}`}
-                                accessibilityHint="轻点查看，长按删除"
-                                style={({ pressed }) => [
-                                  styles.card,
-                                  pressed && styles.cardPressed,
-                                ]}
-                                delayLongPress={450}
-                                onLongPress={() => {
-                                  selectionHaptic();
-                                  confirmDeleteEntry({
-                                    file: card.file,
-                                    noteId: card.id,
-                                    title: card.title,
-                                  });
-                                }}
-                                onPress={() =>
-                                  navigation.navigate(
-                                    'Note',
-                                    card.uri
-                                      ? { recordingUri: card.uri }
-                                      : { id: card.id },
-                                  )
-                                }
-                              >
-                                <View style={styles.cardTop}>
-                                  <Text style={styles.time}>
-                                    {new Date(card.time).toLocaleString(
-                                      'zh-CN',
-                                      {
-                                        month: 'numeric',
-                                        day: 'numeric',
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                      },
-                                    )}
-                                  </Text>
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`删除 ${card.title}`}
-                                    hitSlop={10}
-                                    onPress={event => {
-                                      event.stopPropagation();
-                                      selectionHaptic();
-                                      confirmDeleteEntry({
-                                        file: card.file,
-                                        noteId: card.id,
-                                        title: card.title,
-                                      });
-                                    }}
-                                  >
-                                    <Icon
-                                      name="trash"
-                                      size={17}
-                                      color="#92978D"
-                                    />
-                                  </Pressable>
-                                </View>
-                                <Text
-                                  numberOfLines={3}
-                                  style={styles.cardTitle}
-                                >
-                                  {card.title}
-                                </Text>
-                                <View style={styles.divider} />
-                                <Text numberOfLines={8} style={styles.cardText}>
-                                  {card.text ||
-                                    (card.uri
-                                      ? '文字尚未就绪，点击查看录音与识别状态'
-                                      : '暂无文字')}
-                                </Text>
-                                {card.file?.aiReply && (
-                                  <View style={styles.replyPreview}>
-                                    <Text style={styles.replyLabel}>
-                                      ✦ SPUR AI
-                                    </Text>
-                                    <Text
-                                      numberOfLines={3}
-                                      style={styles.replyText}
-                                    >
-                                      {card.file.aiReply.replace(/[#*`]/g, '')}
-                                    </Text>
-                                  </View>
-                                )}
-                                {card.uri && (
-                                  <View style={styles.audioFooter}>
-                                    <Icon
-                                      name="wave"
-                                      size={17}
-                                      color="#829570"
-                                    />
-                                    <Text style={styles.audioFooterText}>
-                                      {recordingCardStatus(card.file)}
-                                    </Text>
-                                  </View>
-                                )}
-                              </Pressable>
-                            ))}
-                        </View>
-                      ))}
-                    </View>
-                  ) : (
-                    <View style={styles.empty}>
-                      <View style={styles.emptyIcon}>
-                        <Icon name="note" size={42} color="#90998A" />
-                      </View>
-                      <Text style={styles.emptyTitle}>收藏每一个有声瞬间</Text>
-                      <Text style={styles.emptyText}>
-                        连接戒指同步录音，或用手机开始录制。录音和转写内容都会在这里汇集。
-                      </Text>
-                      <Pressable
-                        style={styles.connectLink}
-                        onPress={() => navigation.navigate('Device')}
-                      >
-                        <Text style={styles.linkText}>连接我的录音戒指 ↗</Text>
-                      </Pressable>
-                    </View>
-                  )}
-                </>
-              </ScrollView>
+                }
+              />
               <View style={styles.composer}>
-                <Pressable
-                  accessibilityLabel="新建笔记"
-                  style={styles.circle}
-                  onPress={() => navigation.navigate('Note')}
-                >
-                  <Icon name="plus" />
-                </Pressable>
+                {!isAndroid && (
+                  <Pressable
+                    accessibilityLabel="新建笔记"
+                    style={styles.circle}
+                    onPress={() => navigation.navigate('Note')}
+                  >
+                    <Icon name="plus" />
+                  </Pressable>
+                )}
                 <Pressable
                   style={styles.prompt}
-                  onPress={() => navigation.navigate('Chat')}
+                  onPress={() => isAndroid ? setFilter('all') : navigation.navigate('Chat')}
                 >
                   <Text style={styles.placeholder}>你说，我做</Text>
                   <Text style={styles.spark}>✦</Text>
                 </Pressable>
-                <Pressable
-                  accessibilityLabel="手机录音"
-                  style={styles.circle}
-                  onPress={() => navigation.navigate('Recorder')}
-                >
-                  <Icon name="mic" color="#FD613F" />
-                </Pressable>
+                {!isAndroid && (
+                  <Pressable
+                    accessibilityLabel="手机录音"
+                    style={styles.circle}
+                    onPress={() => navigation.navigate('Recorder')}
+                  >
+                    <Icon name="mic" color="#FD613F" />
+                  </Pressable>
+                )}
               </View>
             </>
           )}
@@ -447,7 +410,99 @@ export function HomeScreen({ navigation }: Props) {
     </LinearGradient>
   );
 }
+const ArchiveCard = memo(function ArchiveCard({ onOpen, ...entry }: ArchiveEntry & {
+  onOpen: (card: AgentEntry) => void;
+}) {
+  const card = cardDetails(entry);
+  // numberOfLines limits layout; bound preview strings before sending them to native text views.
+  const title = card.title.slice(0, 256);
+  return (
+    <View style={styles.column}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`查看 ${title}`}
+        accessibilityHint="轻点查看，长按删除"
+        style={({ pressed }) => [
+          styles.card,
+          pressed && styles.cardPressed,
+        ]}
+        delayLongPress={450}
+        onLongPress={() => deleteArchiveCard(card)}
+        onPress={() => onOpen(card)}
+      >
+        <View style={styles.cardTop}>
+          <Text style={styles.time}>
+            {new Date(card.time).toLocaleString(
+              'zh-CN',
+              {
+                month: 'numeric',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              },
+            )}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`删除 ${title}`}
+            hitSlop={10}
+            onPress={event => {
+              event.stopPropagation();
+              deleteArchiveCard(card);
+            }}
+          >
+            <Icon
+              name="trash"
+              size={17}
+              color="#92978D"
+            />
+          </Pressable>
+        </View>
+        <Text
+          numberOfLines={3}
+          style={styles.cardTitle}
+        >
+          {title}
+        </Text>
+        <View style={styles.divider} />
+        <Text numberOfLines={8} style={styles.cardText}>
+          {card.text.slice(0, 1200) ||
+            (card.uri
+              ? '文字尚未就绪，点击查看录音与识别状态'
+              : '暂无文字')}
+        </Text>
+        {card.file?.aiReply && (
+          <View style={styles.replyPreview}>
+            <Text style={styles.replyLabel}>
+              ✦ SPUR AI
+            </Text>
+            <Text
+              numberOfLines={3}
+              style={styles.replyText}
+            >
+              {card.file.aiReply.slice(0, 768).replace(/[#*`]/g, '')}
+            </Text>
+          </View>
+        )}
+        {card.uri && (
+          <View style={styles.audioFooter}>
+            <Icon
+              name="wave"
+              size={17}
+              color="#829570"
+            />
+            <Text style={styles.audioFooterText}>
+              {recordingCardStatus(card.file)}
+            </Text>
+          </View>
+        )}
+      </Pressable>
+    </View>
+  );
+});
+
 const styles = StyleSheet.create({
+  archiveBack: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8 },
   mailBadge: {
     position: 'absolute',
     right: 0,
@@ -570,8 +625,8 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   count: { fontSize: 11, color: '#9A9D96' },
-  columns: { flexDirection: 'row', gap: 12 },
-  column: { flex: 1, gap: 12 },
+  columns: { marginHorizontal: -6, marginBottom: 12, alignItems: 'flex-start' },
+  column: { width: '50%', paddingHorizontal: 6 },
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 22,

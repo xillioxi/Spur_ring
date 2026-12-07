@@ -1,11 +1,13 @@
 import { Platform } from 'react-native';
 import type { RingRecording } from '../ring/types';
+import { transcribeWithElevenLabs } from './elevenLabsTranscription';
 import { phoneAudio } from './phoneAudio';
+import { captionDeadline } from './captionDeadline';
 
 let sequence = 0;
 let queue: Promise<unknown> = Promise.resolve();
 function cancelled() {
-  return Object.assign(new Error('本机识别已取消'), { name: 'AbortError' });
+  return Object.assign(new Error('转写已取消'), { name: 'AbortError' });
 }
 async function recoverableRecognition(
   file: RingRecording,
@@ -40,7 +42,7 @@ async function recoverableRecognition(
   }
 }
 
-// No network request or cloud fallback: speech stays on the phone.
+// iOS continues to use the local speech engine.
 async function perform(
   file: RingRecording,
   signal: AbortSignal,
@@ -75,7 +77,7 @@ async function perform(
   }
 }
 
-export function transcribe(
+function transcribeQueued(
   file: RingRecording,
   signal: AbortSignal,
 ): Promise<string> {
@@ -97,5 +99,67 @@ export function transcribe(
         reject(error);
       },
     );
+  });
+}
+
+// A live ring command and the recording detail screen can request the same Android upload.
+// Either caller can leave independently. Abort the upload once neither needs it.
+type SharedRequest = { task: Promise<string>; controller: AbortController; listeners: number };
+const androidRequests = new Map<string, SharedRequest>();
+
+// Cover credential lookup, upload and response-body reads even when the native
+// transport does not settle its Promise after an abort. A stalled upload must
+// never occupy the serial queue used by the iOS speech engine.
+function uploadRecording(file: RingRecording, controller: AbortController): Promise<string> {
+  const {signal} = controller;
+  const limit = file.size > 2 * 1024 * 1024 ? 300_000 : 75_000;
+  let cleanup: () => void;
+  return new Promise<string>((resolve, reject) => {
+    const abort = () => reject(cancelled());
+    signal.addEventListener('abort', abort);
+    const stop = captionDeadline(limit, () => {
+      reject(new Error('ElevenLabs timed out. Check your connection and retry this recording in Recordings.'));
+      controller.abort();
+    });
+    cleanup = () => { stop(); signal.removeEventListener('abort', abort); };
+    transcribeWithElevenLabs(file, signal).then(resolve, reject);
+  }).finally(() => cleanup());
+}
+
+export function transcribe(file: RingRecording, signal: AbortSignal): Promise<string> {
+  if (Platform.OS !== 'android') return transcribeQueued(file, signal);
+  if (signal.aborted) return Promise.reject(cancelled());
+  const key = file.uri;
+  let request = androidRequests.get(key);
+  if (!request || request.controller.signal.aborted) {
+    const controller = new AbortController();
+    const task = uploadRecording(file, controller);
+    request = { task, controller, listeners: 0 };
+    androidRequests.set(key, request);
+    const forget = () => {
+      if (androidRequests.get(key)?.task === task) androidRequests.delete(key);
+    };
+    task.then(forget, forget);
+  }
+  const current = request;
+  current.listeners++;
+  return new Promise<string>((resolve, reject) => {
+    let active = true;
+    const release = () => {
+      active = false;
+      current.listeners--;
+      signal.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      release();
+      if (current.listeners === 0) current.controller.abort();
+      reject(cancelled());
+    };
+    signal.addEventListener('abort', abort);
+    current.task.then(text => {
+      if (active) { release(); resolve(text); }
+    }, error => {
+      if (active) { release(); reject(error); }
+    });
   });
 }

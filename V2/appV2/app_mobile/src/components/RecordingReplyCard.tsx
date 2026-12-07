@@ -14,6 +14,7 @@ import { generateRecordingReply } from '../services/automaticReplies';
 import { Icon } from './Icon';
 import { useAlarmStore, alarmActionText } from '../services/agentAlarms';
 import { recordingKey } from '../ring/recordingIdentity';
+import { displayStatus } from '../ring/displayStatus';
 import { useAgentRuntime } from '../agent/runtime';
 import { useAgentSettings } from '../agent/settings';
 import { cloudCaptureSummary } from '../agent/types';
@@ -41,7 +42,7 @@ export function PersonalAgentSection({
         <View style={styles.row}>
           <ActivityIndicator color="#748762" />
           <Text style={styles.hint}>
-            {file.personalAgentProgress || '云端 Agent 正在处理…'}
+            {displayStatus(file.personalAgentProgress, '云端 Agent 正在处理…')}
           </Text>
         </View>
       ) : file.personalAgentState === 'failed' ? (
@@ -73,7 +74,7 @@ export function PersonalAgentSection({
       ) : null}
       {file.personalAgentError ? (
         <Text accessibilityRole="alert" style={styles.error}>
-          {file.personalAgentError}
+          {displayStatus(file.personalAgentError, 'Personal Agent 未完成')}
         </Text>
       ) : null}
       {file.personalAgentReply ? (
@@ -131,7 +132,7 @@ export function PersonalAgentSection({
               </Pressable>
             ))}
           <Text style={styles.disclaimer}>
-            已发送本条录音的本机转写文字；没有上传录音音频。
+            已将本条录音的转写文字发送给 AI。
           </Text>
         </View>
       ) : null}
@@ -250,7 +251,7 @@ export function RecordingReplyCard({
       {!alarmAction && file.aiReplyState === 'failed' && (
         <>
           <Text style={styles.error}>
-            {file.aiReplyError || 'AI 暂未回复，原始文字已保留'}
+            {displayStatus(file.aiReplyError, 'AI 暂未回复，原始文字已保留')}
           </Text>
           <Pressable
             accessibilityRole="button"

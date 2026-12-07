@@ -24,6 +24,7 @@ import { useNotesStore } from '../notes/useNotesStore';
 import { useRecordingStore } from '../ring/store/useRecordingStore';
 import { vendorModule } from '../ring/native';
 import { phoneAudio } from '../services/phoneAudio';
+import { displayStatus } from '../ring/displayStatus';
 import { transcribe } from '../services/transcriptionApi';
 import { sameRecording } from '../ring/recordingIdentity';
 import {
@@ -34,6 +35,8 @@ import {
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Note'>;
 export function NoteScreen({ navigation, route }: Props) {
+  const cloudSpeech = Platform.OS === 'android';
+  const speechLabel = cloudSpeech ? 'ElevenLabs 转写' : '本机识别';
   const note = useNotesStore(state =>
     state.notes.find(
       item =>
@@ -77,7 +80,7 @@ export function NoteScreen({ navigation, route }: Props) {
   const recordingSource = file?.source;
   const request = useRef<AbortController | null>(null);
   const noteId = useRef(
-    note?.id || (file ? `recording:${file.uri}` : `${Date.now()}`),
+    note?.id || (route.params?.recordingUri ? `recording:${route.params.recordingUri}` : `${Date.now()}`),
   );
   const save = (content = text) =>
     useNotesStore.getState().save({
@@ -163,10 +166,11 @@ export function NoteScreen({ navigation, route }: Props) {
       return;
     }
     Alert.alert(
-      text.trim() ? '重新识别？' : '本机识别录音？',
-      text.trim()
-        ? '转写完成后会替换当前编辑区文字，已保存的笔记在再次保存前不受影响。'
-        : '使用 iPhone 本地中文语音识别，录音不上传云端。',
+      text.trim() ? '重新识别？' : speechLabel + '录音？',
+      (cloudSpeech
+        ? '将这条录音发送给 ElevenLabs 转成文字。'
+        : '使用 iPhone 本地中文语音识别。') +
+        (text.trim() ? '完成后会替换当前编辑区文字。' : ''),
       [
         { text: '取消', style: 'cancel' },
         { text: '开始识别', onPress: () => runTranscription() },
@@ -311,7 +315,9 @@ export function NoteScreen({ navigation, route }: Props) {
                 {file ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={busy ? '取消识别' : '本机识别文字'}
+                    accessibilityLabel={
+                      busy ? '取消识别' : speechLabel + '文字'
+                    }
                     disabled={autoBusy || aiBusy}
                     onPress={recognize}
                     style={[
@@ -356,24 +362,28 @@ export function NoteScreen({ navigation, route }: Props) {
               />
               {!!file?.recognitionError && (
                 <View style={styles.errorCard}>
-                  <Text style={styles.errorText}>{file.recognitionError}</Text>
+                  <Text style={styles.errorText}>{displayStatus(file.recognitionError, '转写失败')}</Text>
                   <Pressable
                     accessibilityRole="button"
                     onPress={() =>
-                      ['SPEECH_PERMISSION', 'SPEECH_UNAVAILABLE'].includes(
-                        file.recognitionErrorCode || '',
-                      )
+                      file.recognitionErrorCode === 'ELEVENLABS_KEY'
+                        ? navigation.navigate('Settings')
+                        : ['SPEECH_PERMISSION', 'SPEECH_UNAVAILABLE'].includes(
+                            file.recognitionErrorCode || '',
+                          )
                         ? Linking.openSettings()
-                        : runTranscription()
+                        : recognize()
                     }
                     style={styles.permissionLink}
                   >
                     <Text style={styles.permissionText}>
-                      {['SPEECH_PERMISSION', 'SPEECH_UNAVAILABLE'].includes(
-                        file.recognitionErrorCode || '',
-                      )
+                      {file.recognitionErrorCode === 'ELEVENLABS_KEY'
+                        ? '设置 ElevenLabs 密钥 ↗'
+                        : ['SPEECH_PERMISSION', 'SPEECH_UNAVAILABLE'].includes(
+                            file.recognitionErrorCode || '',
+                          )
                         ? '检查系统权限与中文资源 ↗'
-                        : '重试本机识别'}
+                        : '重试' + speechLabel}
                     </Text>
                   </Pressable>
                 </View>
@@ -381,8 +391,8 @@ export function NoteScreen({ navigation, route }: Props) {
               {file && !file.recognitionError && (
                 <Text style={styles.localHint}>
                   {busy || autoBusy
-                    ? '正在本机转写，完成后自动保存文字'
-                    : '本机识别 · 轻点文字即可编辑'}
+                    ? '正在转写，完成后自动保存文字'
+                    : speechLabel + ' · 轻点文字即可编辑'}
                 </Text>
               )}
             </View>
@@ -429,8 +439,10 @@ export function NoteScreen({ navigation, route }: Props) {
                   return;
                 }
                 Alert.alert(
-                  '本机识别并让 AI 回复？',
-                  '录音在手机本地识别，完成后的文字会发送给 AI；音频不会上传。',
+                  speechLabel + '并让 AI 回复？',
+                  cloudSpeech
+                    ? '将这条录音发送给 ElevenLabs 转写，再将文字发送给 AI。'
+                    : '录音在手机本地识别，完成后的文字会发送给 AI。',
                   [
                     { text: '取消', style: 'cancel' },
                     {

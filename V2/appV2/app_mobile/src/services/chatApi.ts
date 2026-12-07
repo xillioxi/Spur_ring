@@ -1,7 +1,14 @@
 import {
   newCreatorAgentRequestId,
   runCreatorAgentTask,
+  type CreatorAgentProgress,
 } from './creatorAgentApi';
+import { runSiliconFlowChat } from './siliconFlowChat';
+import { runPhoneCommand } from './phoneCommands';
+import type { VoiceCommandDebug } from './voiceCommandSessions';
+import { runWalletCode } from './walletPaymentCode';
+import { getPhoneModelRouting, getSiliconFlowSettings } from './siliconFlowSettings';
+import { usesPhoneRouting } from './phoneWorkflowRouting';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeModules, Platform } from 'react-native';
 import { URL } from 'react-native-url-polyfill';
@@ -164,17 +171,45 @@ export function buildAudioAgentMessage(messages: ChatMessage[], notes: string) {
     JSON.stringify({ context, conversation: recent }),
   ].join('\n');
 }
-export async function chat(
+export async function runChatTask(
   messages: ChatMessage[],
   notes: string,
   signal: AbortSignal,
-  onPartial?: (content: string) => void,
-): Promise<string> {
-  // All App conversations use the configured Personal Agent, never the old /api/chat.
+  onProgress?: (progress: CreatorAgentProgress) => void,
+  origin?: 'composer' | 'ring',
+  debug?: VoiceCommandDebug,
+) {
   buildAudioAgentMessage(messages, notes);
+  const requestId = newCreatorAgentRequestId();
+  if (Platform.OS === 'android') {
+    // Notes, automatic replies and replayed history are model input only.
+    // An app name can answer a choice such as “WeChat or Alipay?” in an ongoing task.
+    const previous = messages[messages.length - 2];
+    const answeringQuestion = previous?.role === 'assistant' && /[?？]\s*$/.test(previous.content);
+    if (origin === 'composer') {
+      const response = await runWalletCode(messages, signal);
+      if (response !== null) return { requestId, response, sources: [], artifacts: [] };
+    }
+    if (origin === 'composer' && !answeringQuestion) {
+      const response = await runPhoneCommand(messages[messages.length - 1].content, signal, 'composer');
+      if (response !== null) return { requestId, response, sources: [], artifacts: [] };
+    }
+    const settings = await getSiliconFlowSettings();
+    if (settings.apiKey) {
+      const routed = usesPhoneRouting(origin, messages[messages.length - 1].content);
+      const phoneRouting = routed ? await getPhoneModelRouting().catch(() => 'fixed' as const) : undefined;
+      return runSiliconFlowChat({
+        ...settings, messages, notes, requestId, signal, onProgress,
+        allowActions: origin !== undefined, actionOrigin: origin, phoneRouting,
+        ...(origin === 'ring' && debug && {debug}),
+      });
+    }
+  }
+  if (origin === 'ring') throw new Error('Configure Poe in Spur Settings to use the ring assistant.');
   const result = await runCreatorAgentTask({
-    requestId: newCreatorAgentRequestId(),
+    requestId,
     signal,
+    onProgress,
     message:
       '回答以下对话最后一条用户消息，可按明确请求调用工具。外部不可逆操作先确认；没有工具回执不声称完成。\n' +
       JSON.stringify({
@@ -184,6 +219,16 @@ export async function chat(
   });
   if (signal.aborted)
     throw Object.assign(new Error('请求已取消'), { name: 'AbortError' });
+  return result;
+}
+
+export async function chat(
+  messages: ChatMessage[],
+  notes: string,
+  signal: AbortSignal,
+  onPartial?: (content: string) => void,
+): Promise<string> {
+  const result = await runChatTask(messages, notes, signal);
   onPartial?.(result.response);
   return result.response;
 }

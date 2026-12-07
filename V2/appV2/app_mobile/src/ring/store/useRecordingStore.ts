@@ -41,7 +41,7 @@ type RecordingState = {
 };
 export const useRecordingStore = create<RecordingState>()(
   persist(
-    set => ({
+    (set, get) => ({
       files: [],
       deletedUris: [],
       setReply: (uri, patch) =>
@@ -99,10 +99,11 @@ export const useRecordingStore = create<RecordingState>()(
               : file,
           ),
         })),
-      merge: files =>
-        set(state => ({
-          files: mergeRecordingFiles(state.files, files, state.deletedUris),
-        })),
+      merge: files => {
+        const state = get();
+        const merged = mergeRecordingFiles(state.files, files, state.deletedUris);
+        if (merged !== state.files) set({ files: merged });
+      },
     }),
     {
       name: 'supr-recordings-v1',

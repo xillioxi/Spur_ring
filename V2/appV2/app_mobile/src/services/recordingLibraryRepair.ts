@@ -1,18 +1,16 @@
 import { useNotesStore } from '../notes/useNotesStore';
 import { useRecordingStore } from '../ring/store/useRecordingStore';
-import { sameRecording } from '../ring/recordingIdentity';
+import { recordingKey } from '../ring/recordingIdentity';
 
 // Earlier deletes matched absolute URLs, leaving linked notes under older
 // container aliases. Honor the existing explicit deletion, not a new bulk erase.
 export function repairDeletedRecordingNotes() {
-  for (const uri of useRecordingStore.getState().deletedUris) {
-    if (
-      useNotesStore
-        .getState()
-        .notes.some(note => sameRecording(note.recordingUri, uri))
-    )
-      useNotesStore.getState().removeByRecording(uri);
-  }
+  const { deletedUris } = useRecordingStore.getState();
+  if (!deletedUris.length) return;
+  const deleted = new Set(deletedUris.filter(Boolean).map(recordingKey));
+  const { notes } = useNotesStore.getState();
+  const retained = notes.filter(note => !note.recordingUri || !deleted.has(recordingKey(note.recordingUri)));
+  if (retained.length !== notes.length) useNotesStore.setState({ notes: retained });
 }
 
 export function startRecordingLibraryRepair() {

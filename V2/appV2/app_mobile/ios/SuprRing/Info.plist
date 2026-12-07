@@ -8,6 +8,13 @@
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Spur</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>com.suprring</string></array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -40,7 +47,24 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>用于在 iPhone 本地将录音识别为文字并生成标题，音频不会发送到云端；AI 回复仅发送您确认的文字。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于开发联调时连接电脑上的 Spur 服务。</string>
+	<string>用于发现同一局域网内已配对的 Spur 设备，并交换设备名、可识别的应用和 MCP 名称。</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_spurdevices._udp</string>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>googledrive</string>
+		<string>googlegmail</string>
+		<string>instagram</string>
+		<string>ms-outlook</string>
+		<string>notion</string>
+		<string>slack</string>
+		<string>tg</string>
+		<string>weixin</string>
+		<string>whatsapp</string>
+		<string>youtube</string>
+	</array>
 	<key>SuprDevelopmentApiURL</key>
 	<string>$(SUPR_API_URL)</string>
 	<key>UIBackgroundModes</key>

@@ -1,5 +1,12 @@
 import React from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useRecordingStore } from '../ring/store/useRecordingStore';
 import { useReplySettings } from '../services/automaticReplies';
 import {
@@ -18,10 +25,26 @@ export function RecordingPipelineNotice({
   const issue = useRecognitionRuntime(state => state.issue);
   const choice = useReplySettings(state => state.choice);
   const cloud = useAgentSettings(state => state.enabledAt !== null);
+  if (!files.length) return null;
+  if (Platform.OS === 'android')
+    return (
+      <View style={s.panel}>
+        <Text style={s.title}>录音转写</Text>
+        <Text style={s.body}>
+          打开录音后点击「识别文字」，即可使用 ElevenLabs 转写。
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          style={s.button}
+          onPress={onSettings}
+        >
+          <Text style={s.action}>设置 ElevenLabs 密钥 ↗</Text>
+        </Pressable>
+      </View>
+    );
   const missing = files.filter(file => !file.transcript?.trim());
   const failed = missing.filter(file => file.recognitionState === 'failed');
   const aiFailed = files.filter(file => file.aiReplyState === 'failed');
-  if (!files.length) return null;
   const message = missing.length
     ? issue ||
       (failed.length

@@ -1,4 +1,4 @@
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -12,6 +12,8 @@ import { parseEnvelope } from '../intent/model';
 import { CAPTURE_PROTOCOL } from '../intent/prompt';
 import { recordingSource, beginInterpretation } from '../intent/runtime';
 import { useIntentStore } from '../intent/store';
+import { getSiliconFlowSettings } from './siliconFlowSettings';
+import { runSiliconFlowChat } from './siliconFlowChat';
 
 type ReplySettings = {
   choice: 'undecided' | 'enabled' | 'disabled';
@@ -44,10 +46,10 @@ export const useReplySettings = create<ReplySettings>()(
 export function confirmEnableAutomaticReplies() {
   Alert.alert(
     '开启录音自动理解？',
-    '将最新一条已有及后续新增录音的文字发送至已配置的 Personal Agent，自动整理想法、提取待办；明确的公开网页研究请求会自动执行。其他外部操作仍需确认。音频不上传，不批量处理其他历史录音，可随时关闭。',
+    '将最新一条已有及后续新增录音的文字发送至已配置的 Personal Agent，自动整理想法、提取待办；明确的公开网页研究请求会自动执行。其他外部操作仍需确认。自动理解仅发送文字，不批量处理其他历史录音，可随时关闭。',
     [
       {
-        text: '仅本机识别',
+        text: '仅转写',
         style: 'cancel',
         onPress: () => useReplySettings.getState().choose(false),
       },
@@ -101,7 +103,7 @@ export function submitRecordingToPersonalAgent(
         requestId,
         signal: controller.signal,
         message: [
-          '以下是用户刚刚在 Spur App 录音后由手机本机识别出的语音内容。请把它当作用户本轮的原始请求，按其真实意图执行，并用中文回复。',
+          '以下是用户刚刚在 Spur App 录音后得到的录音转写内容。请把它当作用户本轮的原始请求，按其真实意图执行，并用中文回复。',
           '若请求要求研究公开资料，请实际调用可用的网页工具并依据结果回答。涉及发送、购买、删除等外部或不可逆操作时，先向用户请求确认。',
           researchRequests
             ? '本次只执行以下已从录音提取的公开网页只读研究请求。不要登录、发送、发布、删除、交易或修改外部数据；遇到需要此类操作时停止并询问。'
@@ -191,11 +193,23 @@ export function generateRecordingReply(uri: string): Promise<void> {
       if (controller.signal.aborted) throw new Error('AI 回复已取消');
       {
         intentRevision = await beginInterpretation(source);
-        const result = await runCreatorAgentTask({
-          requestId: newCreatorAgentRequestId(),
-          signal: controller.signal,
-          message: CAPTURE_PROTOCOL + '\n本条录音原文：\n' + transcript,
-        });
+        const message =
+          CAPTURE_PROTOCOL +
+          (Platform.OS === 'android'
+            ? '\nWrite app-generated titles, labels, questions and summaries in English. Preserve verbatim source quotes and follow explicit user language requests.\n'
+            : '') +
+          '\n本条录音原文：\n' + transcript;
+        const request = { requestId: newCreatorAgentRequestId(), signal: controller.signal };
+        const settings =
+          Platform.OS === 'android' ? await getSiliconFlowSettings() : undefined;
+        const result = settings?.apiKey
+          ? await runSiliconFlowChat({
+              ...request,
+              ...settings,
+              messages: [{ role: 'user', content: message }],
+              notes: '',
+            })
+          : await runCreatorAgentTask({ ...request, message });
         const parsed = parseEnvelope(result.response, transcript);
         const current = useRecordingStore
           .getState()

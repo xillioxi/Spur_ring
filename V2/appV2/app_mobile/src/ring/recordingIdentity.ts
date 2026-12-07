@@ -4,6 +4,9 @@ import type { RingRecording } from './types';
 // iOS may relocate the data container on every overwrite install. The relative
 // filename in our one managed recording directory is stable; the sandbox is not.
 export function recordingKey(uri: string): string {
+  // Ordinary app-private file paths have no URL escapes or authority to resolve.
+  const local = /^file:\/\/\/(?:[\w.-]+\/)*voice-recordings\/([\w.-]+)$/.exec(uri);
+  if (local && local[1] !== '.' && local[1] !== '..') return `recording:${local[1]}`;
   try {
     const url = new URL(uri);
     if (url.protocol !== 'file:' || url.host || url.search || url.hash)
@@ -20,7 +23,7 @@ export function recordingKey(uri: string): string {
 }
 
 export function sameRecording(a?: string, b?: string) {
-  return !!a && !!b && recordingKey(a) === recordingKey(b);
+  return !!a && !!b && (a === b || recordingKey(a) === recordingKey(b));
 }
 
 function richness(file: RingRecording) {
@@ -46,6 +49,10 @@ export function mergeRecordingFiles(
       all.set(key, file);
       continue;
     }
+    // A directory scan supplies only file metadata. The merge below gives these
+    // fields to the existing record, including the original path and timestamp.
+    if (Object.keys(file).every(key => (key === 'uri' || key === 'timestamp' ||
+        key === 'name' || key === 'size') && previous[key] !== undefined)) continue;
     const preferred = richness(file) > richness(previous) ? file : previous;
     const replies = [
       ...new Set(
@@ -91,5 +98,6 @@ export function mergeRecordingFiles(
       ...(transcripts.length ? { previousTranscripts: transcripts } : {}),
     });
   }
-  return [...all.values()].sort((a, b) => b.timestamp - a.timestamp);
+  const sorted = [...all.values()].sort((a, b) => b.timestamp - a.timestamp);
+  return sorted.length === existing.length && sorted.every((file, i) => file === existing[i]) ? existing : sorted;
 }

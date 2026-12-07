@@ -14,7 +14,7 @@ type Props = {
   entries: AgentEntry[];
   onOpen: (entry: AgentEntry) => void;
   onDelete: (entry: AgentEntry) => void;
-  onRecord: () => void;
+  onRecord?: () => void;
   onDevice: () => void;
   onSettings: () => void;
   onOpenMailbox?: (messageId?: string) => void;

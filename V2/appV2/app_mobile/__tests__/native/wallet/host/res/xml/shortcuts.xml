@@ -1,0 +1,11 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="fixture_collect" android:shortcutShortLabel="@string/collect">
+    <intent android:targetPackage="org.spurtest.walletscreens" android:targetClass="org.spurtest.walletscreens.ShortcutDisplay" android:action="org.spurtest.COLLECT" />
+  </shortcut>
+  <shortcut android:shortcutId="fixture_scan" android:shortcutShortLabel="@string/scan">
+    <intent android:targetPackage="org.spurtest.walletscreens" android:targetClass="org.spurtest.walletscreens.ShortcutDisplay" android:action="org.spurtest.SCAN" />
+  </shortcut>
+  <shortcut android:shortcutId="fixture_payer" android:shortcutShortLabel="@string/payer">
+    <intent android:targetPackage="org.spurtest.walletscreens" android:targetClass="org.spurtest.walletscreens.ShortcutDisplay" android:action="org.spurtest.PAYER" />
+  </shortcut>
+</shortcuts>

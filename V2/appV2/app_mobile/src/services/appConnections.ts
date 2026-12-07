@@ -3,6 +3,7 @@ import {
   getCreatorAgentToken,
   getCreatorAgentUrl,
 } from './creatorAgentApi';
+import { displayStatus } from '../ring/displayStatus';
 export type ConnectionProvider = 'youtube' | 'notion';
 export type AppConnection = {
   provider: ConnectionProvider;
@@ -36,7 +37,7 @@ async function request<T>(path: string, method = 'GET'): Promise<T> {
     const data = await r.json().catch(() => null);
     if (!r.ok || !data)
       throw new Error(
-        data?.error || `连接服务不可用（${r.status}），请确认云端已更新`,
+        displayStatus(data?.error, `连接服务不可用（${r.status}），请确认云端已更新`),
       );
     return data;
   } finally {

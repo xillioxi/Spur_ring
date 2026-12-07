@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -57,6 +58,7 @@ export function ChatWorkspaceHome<T extends Entry>({
   onSettings,
   onOpenMailbox,
 }: Props<T>) {
+  const isAndroid = Platform.OS === 'android';
   const report = example('example-report');
   const script = example('example-script-update');
   const email = example('example-email');
@@ -72,11 +74,12 @@ export function ChatWorkspaceHome<T extends Entry>({
       : now.getHours() < 18
       ? 'Good afternoon.'
       : 'Good evening.';
-  const dateline = `${now.toLocaleDateString('en-US', {
+  const date = now.toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
-  })} · Agent Workspace`;
+  });
+  const dateline = isAndroid ? date : `${date} · Agent Workspace`;
   const [view, setView] = useState<ViewName>('chat');
   const [reportLead, setReportLead] = useState(report?.text ?? '');
   const [tonight, setTonight] = useState<'ask' | 'tomorrow'>('ask');
@@ -274,7 +277,9 @@ export function ChatWorkspaceHome<T extends Entry>({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scroll}
       >
-        {view === 'chat' && <MailActivitySummary onOpen={onOpenMailbox} />}
+        {view === 'chat' && !isAndroid && (
+          <MailActivitySummary onOpen={onOpenMailbox} />
+        )}
         {view === 'chat' && opened ? (
           <>
             <Pressable
@@ -481,18 +486,22 @@ export function ChatWorkspaceHome<T extends Entry>({
             <Who />
             <Text style={styles.quote}>“{capture?.text}”</Text>
             <Text style={styles.meta}>{capture?.meta}</Text>
-            <Who />
-            <View style={styles.bubble}>
-              <Text style={styles.body}>
-                Follow-up with Jack is ready for you to decide.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setView('email')}
-              >
-                <Text style={styles.link}>Read draft</Text>
-              </Pressable>
-            </View>
+            {!isAndroid && (
+              <>
+                <Who />
+                <View style={styles.bubble}>
+                  <Text style={styles.body}>
+                    Follow-up with Jack is ready for you to decide.
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setView('email')}
+                  >
+                    <Text style={styles.link}>Read draft</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
             <Who />
             <View style={styles.bubble}>
               <Text style={styles.body}>{next?.text}</Text>

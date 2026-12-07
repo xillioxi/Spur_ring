@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useRecordingStore } from '../src/ring/store/useRecordingStore';
 import { useIntentStore } from '../src/intent/store';
 import { recordingSource } from '../src/intent/runtime';
@@ -9,6 +9,12 @@ import {
   cancelRecordingReply,
 } from '../src/services/automaticReplies';
 import { runCreatorAgentTask } from '../src/services/creatorAgentApi';
+import { getSiliconFlowSettings } from '../src/services/siliconFlowSettings';
+import { runSiliconFlowChat } from '../src/services/siliconFlowChat';
+jest.mock('../src/services/siliconFlowSettings', () => ({
+  getSiliconFlowSettings: jest.fn(async () => ({ apiKey: '', model: '' })),
+}));
+jest.mock('../src/services/siliconFlowChat', () => ({ runSiliconFlowChat: jest.fn() }));
 jest.mock('../src/services/creatorAgentApi', () => ({
   newCreatorAgentRequestId: jest.fn(() => 'request'),
   runCreatorAgentTask: jest.fn(),
@@ -88,6 +94,21 @@ test('an idea enters the existing workspace ledger without tool execution', asyn
     useIntentStore.getState().captures[recordingSource(file).key].items[0],
   ).toMatchObject({ kind: 'idea', state: 'recorded' });
   expect(runCreatorAgentTask).toHaveBeenCalledTimes(1);
+});
+test('Android can organize a recording using the selected Poe model', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    jest.mocked(getSiliconFlowSettings).mockResolvedValueOnce({ apiKey: 'test-key', model: 'example-model' });
+    jest.mocked(runSiliconFlowChat).mockResolvedValueOnce(answer([item()]));
+    await generateRecordingReply(file.uri);
+    expect(runSiliconFlowChat).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'example-model',
+      messages: [{ role: 'user', content: expect.stringContaining(file.transcript) }],
+    }));
+    expect(runCreatorAgentTask).not.toHaveBeenCalled();
+  } finally {
+    platform.restore();
+  }
 });
 test('ordinary conversation keeps a summary with no forced task', async () => {
   await generateRecordingReply(file.uri);

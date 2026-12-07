@@ -1,4 +1,5 @@
 import type { RingRecording } from './types';
+import { Platform } from 'react-native';
 
 export function titleFromTranscript(text: string) {
   const sentence = text
@@ -20,6 +21,10 @@ export function recordingTitle(file: RingRecording) {
     return file.name;
   }
   const date = new Date(file.timestamp || Date.now());
+  if (Platform.OS === 'android') {
+    const label = file.source === 'phone' ? 'Voice note' : 'Ring recording';
+    return `${label} · ${date.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})}`;
+  }
   return `${file.source === 'phone' ? '语音灵感' : '戒指录音'} · ${
     date.getMonth() + 1
   }月${date.getDate()}日 ${String(date.getHours()).padStart(2, '0')}:${String(
