@@ -111,7 +111,7 @@ public class TranscriptBarStateTest {
     check(state.update("one", TranscriptPhase.EXECUTING, "Waiting for Android", 180_050), "progress still belongs to the session");
     check(state.update("one", TranscriptPhase.RESULT, "Opened transit", 180_060), "real command result finishes the window");
     check(!state.expired(185_059) && state.expired(185_060), "result expires on its own timer");
-    check(state.dismissCurrent(), "outside tap dismisses the completed result immediately");
+    check(state.dismissCurrent(), "upward swipe dismisses the completed result immediately");
     check(!state.update("one", TranscriptPhase.EXECUTING, "late tool reply", 185_070), "finished command cannot be resurrected");
   }
 
@@ -123,7 +123,7 @@ public class TranscriptBarStateTest {
     check(!state.update("physical-6000", TranscriptPhase.PARTIAL, "more words", 10), "early speech respects dismissal");
     check(state.update("physical-6000-saved", TranscriptPhase.EXECUTING, "Opening WeChat", 20),
         "an admitted command can take ownership even after an early caption dismissal");
-    check(state.dismissCurrent(), "outside tap dismisses a running command");
+    check(state.dismissCurrent(), "upward swipe dismisses a running command");
     check(!state.update("physical-6000-saved", TranscriptPhase.EXECUTING, "late progress", 6500), "dismissed execution stays hidden");
 
   }

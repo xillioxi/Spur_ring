@@ -33,7 +33,7 @@ object TranscriptOverlay {
   private var overlayContext: Context? = null
   private var host: Context? = null
   private var bar: TranscriptBar? = null
-  private var pendingMapTap: java.util.concurrent.CompletableFuture<Boolean>? = null
+  private var pendingAppTap: java.util.concurrent.CompletableFuture<Boolean>? = null
   private var sessionShownAt = 0L
   private var choosingWalletEntry = false
   private var observing: Context? = null
@@ -166,7 +166,7 @@ object TranscriptOverlay {
   }
 
   private fun render() {
-    if (state.session == null || pendingMapTap != null) return
+    if (state.session == null || pendingAppTap != null) return
     val now = SystemClock.elapsedRealtime()
     if (state.expired(now)) {
       if (!state.reportTimeout(now)) { reset(); return }
@@ -261,7 +261,7 @@ object TranscriptOverlay {
     val width = minOf(screenWidth - (24 * density).roundToInt(), (460 * density).roundToInt()).coerceAtLeast(1)
     val params = WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT, type,
       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
       PixelFormat.TRANSLUCENT).apply {
       gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
       y = (8 * density).roundToInt()
@@ -277,7 +277,6 @@ object TranscriptOverlay {
       }
       title = "Spur live transcript"
     }
-    // Android sends a single outside notification while routing the original gesture to the app below.
     val view = TranscriptBar(owner) { source, downTime ->
       if (source === bar && downTime >= sessionShownAt) {
         val command = state.session.takeIf { state.phase == TranscriptPhase.EXECUTING || state.phase == TranscriptPhase.AWAITING_REPLY }
@@ -309,14 +308,14 @@ object TranscriptOverlay {
     bar = view
   }
 
-  internal fun dispatchMapTap(completion: java.util.concurrent.CompletableFuture<Boolean>, action: () -> Unit) {
+  internal fun dispatchAppTap(completion: java.util.concurrent.CompletableFuture<Boolean>, action: () -> Unit) {
     check(Looper.myLooper() == Looper.getMainLooper())
-    pendingMapTap = completion
+    pendingAppTap = completion
     detach()
     completion.whenComplete { _, _ ->
       main.post {
-        if (pendingMapTap === completion) {
-          pendingMapTap = null
+        if (pendingAppTap === completion) {
+          pendingAppTap = null
           render()
         }
       }

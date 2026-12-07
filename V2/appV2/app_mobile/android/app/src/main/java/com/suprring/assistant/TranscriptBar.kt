@@ -15,7 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-internal class TranscriptBar(context: Context, private val onOutsideTouch: (TranscriptBar, Long) -> Unit) : LinearLayout(context) {
+internal class TranscriptBar(context: Context, private val onSwipeUp: (TranscriptBar, Long) -> Unit) : LinearLayout(context) {
   private fun dp(size: Int) = (size * resources.displayMetrics.density).roundToInt()
   private val title = TextView(context)
   private val words = TextView(context)
@@ -67,9 +67,25 @@ internal class TranscriptBar(context: Context, private val onOutsideTouch: (Tran
     words.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> viewport.scrollTo(0, words.height) }
   }
 
+  private var trackingSwipe = false
+  private var startX = 0f
+  private var startY = 0f
+
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-    if (event.actionMasked != MotionEvent.ACTION_OUTSIDE && event.actionMasked != MotionEvent.ACTION_DOWN) return super.dispatchTouchEvent(event)
-    onOutsideTouch(this, event.eventTime)
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        trackingSwipe = true
+        startX = event.rawX
+        startY = event.rawY
+      }
+      MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> trackingSwipe = false
+      MotionEvent.ACTION_UP -> {
+        val rise = startY - event.rawY
+        val dismiss = trackingSwipe && rise >= dp(32) && rise > kotlin.math.abs(event.rawX - startX)
+        trackingSwipe = false
+        if (dismiss) onSwipeUp(this, event.downTime)
+      }
+    }
     return true
   }
 

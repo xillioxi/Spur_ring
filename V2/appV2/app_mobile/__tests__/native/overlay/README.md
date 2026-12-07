@@ -10,7 +10,7 @@ The fixture uses synthetic transcript strings. It starts a session inside Spur, 
 
 Use `--modes lostWindow` for the recovery case alone, `--baseline` with the 1.0.36 APK, or `--build-only` to compile the test helpers offline without connecting to a device. Builds go in the system temporary directory. The device runner installs the supplied APK and both helpers, temporarily puts the emulator offline, and restores its overlay and accessibility settings afterward.
 
-Use `--modes dismissPanel dismissApp dismissAccess` to test touch dismissal inside Spur, over another app with overlay permission, and over another app with accessibility permission. Each case injects a physical-style touchscreen down/up pair outside the bar and another inside it after the next recording starts. The independent button underneath must count exactly one click for each tap. Late transcript updates, the same recording's saved-audio fallback, and returning to the host are checked before starting the next recording.
+Use `--modes dismissPanel dismissApp dismissAccess` to test touch dismissal inside Spur, over another app with overlay permission, and over another app with accessibility permission. Each case injects a physical-style touchscreen down/up pair outside the bar and another inside it after the next recording starts. An outside tap reaches the underlying button once. An inside tap leaves the bar visible. An upward swipe starting on the bar dismisses it. Late transcript updates, the same recording's saved-audio fallback, and returning to the host are checked before starting the next recording.
 
 Use `--build-only --out <directory>` to keep the two signed APKs. Pass `--helpers <directory>` to run from those files.
 

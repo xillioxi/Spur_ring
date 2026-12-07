@@ -22,8 +22,8 @@ import java.util.UUID
 
 /** One explicitly opened app, with a short-lived snapshot for each individual action. */
 internal class AgentAppScreen(private val context: Context) {
-  private data class MapFrame(val id: String, val window: Int, val bounds: Rect, val image: android.graphics.Bitmap, val time: Long)
-  private var frame: MapFrame? = null
+  private data class AppFrame(val id: String, val window: Int, val bounds: Rect, val image: android.graphics.Bitmap, val time: Long)
+  private var frame: AppFrame? = null
   private val main = Handler(Looper.getMainLooper())
   private var expiresAt = 0L
   private val timeout = Runnable { synchronized(this) { if (SystemClock.elapsedRealtime() >= expiresAt) close() } }
@@ -34,7 +34,7 @@ internal class AgentAppScreen(private val context: Context) {
   private data class Snapshot(val id: String, val time: Long, val window: Int, val digest: ByteArray)
   private data class Row(val node: AccessibilityNodeInfo, val click: AccessibilityNodeInfo?, val label: String,
                          val role: String, val actions: List<String>, val privateEntry: Boolean)
-  private data class Screen(val window: Int, val digest: ByteArray, val rows: List<Row>, val truncated: Boolean, val reviewOnly: Boolean)
+  private data class Screen(val window: Int, val digest: ByteArray, val rows: List<Row>, val truncated: Boolean, val reviewOnly: Boolean, val hasHandoffTargets: Boolean)
   private class PrivateDisplay : IllegalStateException("A private display is open. Continue on your phone.")
 
   @Suppress("DEPRECATION")
@@ -113,6 +113,7 @@ internal class AgentAppScreen(private val context: Context) {
           pushMap(Arguments.createMap().apply {
             putString("id", snap.id + ":" + index)
             putString("role", row.role)
+            if (row.node.isEditable && row.node.isFocused) putBoolean("focused", true)
             putString("label", row.label)
             if (row.actions.isEmpty() && ((Build.VERSION.SDK_INT >= 28 && row.node.isHeading) ||
                 row.node.viewIdResourceName?.substringAfterLast('/') in toolbarTitles)) putBoolean("heading", true)
@@ -164,26 +165,27 @@ internal class AgentAppScreen(private val context: Context) {
     return "Android accepted the action. Read the screen to verify the result."
   }
 
-  private fun mapWindow(token: String): Pair<Int, Rect> {
+  private fun appWindow(token: String): Pair<Int, Rect> {
     val root = activeRoot(token)
-    check(pkg == "com.autonavi.minimap" && Build.VERSION.SDK_INT >= 34) { "Window vision requires Amap on Android 14 or later." }
-    check(!inspect(token).reviewOnly) { "Continue this confirmation in Amap." }
-    val window = root.window ?: error("Amap window is unavailable.")
+    check(Build.VERSION.SDK_INT >= 34) { "Window vision requires Android 14 or later." }
+    val screen = inspect(token)
+    check(!screen.reviewOnly && !screen.hasHandoffTargets) { "Continue this confirmation in the app." }
+    val window = root.window ?: error("App window is unavailable.")
     check(window.displayId == android.view.Display.DEFAULT_DISPLAY)
     return window.id to Rect().also(window::getBoundsInScreen)
   }
 
   private class WindowMoved : IllegalStateException("Window geometry changed. Capture again.")
 
-  private fun imageOf(token: String): MapFrame {
+  private fun imageOf(token: String): AppFrame {
     repeat(2) {
       try { return captureStableWindow(token) } catch (_: WindowMoved) { SystemClock.sleep(450) }
     }
     return captureStableWindow(token)
   }
 
-  private fun captureStableWindow(token: String): MapFrame {
-    val (id, bounds) = mapWindow(token)
+  private fun captureStableWindow(token: String): AppFrame {
+    val (id, bounds) = appWindow(token)
     val service = bound ?: error("Accessibility disconnected.")
     check(Build.VERSION.SDK_INT >= 34)
     val future = java.util.concurrent.CompletableFuture<android.graphics.Bitmap>()
@@ -200,7 +202,7 @@ internal class AgentAppScreen(private val context: Context) {
       }
     })
     val raw = future.get(5, java.util.concurrent.TimeUnit.SECONDS)
-    if (mapWindow(token) != (id to bounds)) { raw.recycle(); throw WindowMoved() }
+    if (appWindow(token) != (id to bounds)) { raw.recycle(); throw WindowMoved() }
     val displayBounds = service.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
     val windowImage = when {
       raw.width == bounds.width() && raw.height == bounds.height() -> raw
@@ -212,10 +214,10 @@ internal class AgentAppScreen(private val context: Context) {
     val bitmap = android.graphics.Bitmap.createScaledBitmap(windowImage, maxOf(1,(windowImage.width*scale).toInt()), maxOf(1,(windowImage.height*scale).toInt()), true)
     if(windowImage !== raw && raw !== bitmap) raw.recycle()
     if(windowImage !== bitmap) windowImage.recycle()
-    return MapFrame(UUID.randomUUID().toString(), id, bounds, bitmap, SystemClock.elapsedRealtime())
+    return AppFrame(UUID.randomUUID().toString(), id, bounds, bitmap, SystemClock.elapsedRealtime())
   }
 
-  fun captureMap(token: String): WritableMap {
+  fun captureApp(token: String): WritableMap {
     val shot = imageOf(token)
     synchronized(this) { activeRoot(token); frame = shot }
     val bytes = java.io.ByteArrayOutputStream()
@@ -226,12 +228,12 @@ internal class AgentAppScreen(private val context: Context) {
     }
   }
 
-  fun tapMap(token: String, id: String, x: Double, y: Double): String {
+  fun tapApp(token: String, id: String, x: Double, y: Double): String {
     require(x in 0.0..999.0 && y in 0.0..999.0)
-    val old = synchronized(this) { activeRoot(token); frame.also { frame = null } } ?: error("Capture Amap again.")
+    val old = synchronized(this) { activeRoot(token); frame.also { frame = null } } ?: error("Capture the app window again.")
     check(old.id == id && SystemClock.elapsedRealtime()-old.time < 45_000) { "Visual target expired." }
     val fresh = imageOf(token)
-    check(old.window == fresh.window && old.bounds == fresh.bounds) { "Amap changed windows." }
+    check(old.window == fresh.window && old.bounds == fresh.bounds) { "The app changed windows." }
     val px = (x/1000 * old.image.width).toInt()
     val py = (y/1000 * old.image.height).toInt()
     for (dy in -16..16 step 2) for (dx in -16..16 step 2) {
@@ -247,7 +249,7 @@ internal class AgentAppScreen(private val context: Context) {
         val pointY=old.bounds.top+(old.bounds.height()*y/1000).toFloat()
         val service=bound ?: error("Accessibility disconnected.")
         check(root.windowId==old.window && root.window?.let { w -> Rect().also(w::getBoundsInScreen)==old.bounds }==true)
-        TranscriptOverlay.dispatchMapTap(done) {
+        TranscriptOverlay.dispatchAppTap(done) {
           val windows=service.windows
           val index=windows.indexOfFirst { it.id==old.window }
           check(index>=0 && windows.take(index).none { Rect().also(it::getBoundsInScreen).contains(pointX.toInt(),pointY.toInt()) }) { "The tap is covered by another window." }
@@ -337,7 +339,7 @@ internal class AgentAppScreen(private val context: Context) {
         else -> row
       }
     }
-    return Screen(root.windowId, digest.digest(), visible, truncated, reviewOnly)
+    return Screen(root.windowId, digest.digest(), visible, truncated, reviewOnly, handoffTargets.isNotEmpty())
   }
 
   private fun clickable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {

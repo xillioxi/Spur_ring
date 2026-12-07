@@ -175,3 +175,33 @@ test('a ring review can be completed in Settings without replaying the recording
   expect(write).toHaveBeenCalledTimes(1);
   expect(useRingActionReview.getState().result).toContain('Receipt');
 });
+
+test.each([['Amap','com.autonavi.minimap'],['WeChat','com.tencent.mm'],['AllTrails','com.alltrails.alltrails']])('%s gives the deciding model a fresh image per round and taps only the frame it saw', async (label,pkg) => {
+  const old = Object.getOwnPropertyDescriptor(Platform,'Version');
+  Object.defineProperty(Platform,'Version',{configurable:true,value:34});
+  try {
+    let sequence = 0;
+    const phone = {
+      openAgentApp: async () => ({session:'scope',app:label,foregroundVerified:true}),
+      captureAppWindow: jest.fn(async () => ({frame:'frame'+(++sequence), image:'image'+sequence})),
+      tapAppImage: jest.fn(async () => 'Tapped'), closeAgentApp: jest.fn(), readAgentApp: jest.fn(),
+    };
+    NativeModules.SpurPhoneActions = phone;
+    NativeModules.SpurDevices = {launchableAppPackages: async () => ({[label]:[pkg]})};
+    const fetch = jest.spyOn(globalThis,'fetch');
+    for (const step of [call('find','phone_find_apps',{query:label}),call('open','phone_open_app',{id:'app-1-1'}),
+        call('tap','phone_visual_tap',{x:500,y:320})]) fetch.mockResolvedValueOnce(provider({tool_calls:[step]}));
+    fetch.mockResolvedValueOnce(provider({content:'Done'}));
+    await turn([user('Open '+label)],'ring');
+    const bodies = fetch.mock.calls.map(([,options]) => JSON.parse(String(options?.body)));
+    expect(bodies[2].messages.at(-1).content[1].image_url.url).toBe('data:image/jpeg;base64,image1');
+    expect(bodies[2].tools.map((t:any)=>t.function.name)).not.toContain('phone_read_screen');
+    expect(bodies[3].messages.at(-1).content[1].image_url.url).toBe('data:image/jpeg;base64,image2');
+    expect(JSON.stringify(bodies[3])).not.toContain('base64,image1');
+    expect(phone.tapAppImage).toHaveBeenCalledWith('scope','frame1',500,320);
+    expect(phone.readAgentApp).not.toHaveBeenCalled();
+  } finally {
+    if(old) Object.defineProperty(Platform,'Version',old);
+    else Reflect.deleteProperty(Platform,'Version');
+  }
+});

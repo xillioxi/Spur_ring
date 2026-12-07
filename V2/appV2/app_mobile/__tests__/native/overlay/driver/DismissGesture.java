@@ -58,11 +58,11 @@ final class DismissGesture {
   private int count(AccessibilityNodeInfo node) {
     return Integer.parseInt(node.getText().toString().substring(PREFIX.length()));
   }
-  private void inject(int x, int y) {
+  private void inject(int x, int y, int endY) {
     long down = SystemClock.uptimeMillis();
     for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
       if (action == MotionEvent.ACTION_UP) SystemClock.sleep(65);
-      MotionEvent input = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+      MotionEvent input = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, action == MotionEvent.ACTION_UP ? endY : y, 0);
       try {
         input.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         t.check(t.ui.injectInputEvent(input, true), "Android rejected a touchscreen event");
@@ -83,7 +83,7 @@ final class DismissGesture {
     t.check(targetArea.contains(x, y) && bar.area.contains(x, y) == inside,
         "Invalid test coordinates; underlying=" + targetArea + ", caption=" + bar.area);
     int before = count(target);
-    inject(x, y);
+    inject(x, y, y);
     int expected = before + expectedClicks;
     t.await(() -> {
       AccessibilityNodeInfo observed = pressable();
@@ -94,12 +94,17 @@ final class DismissGesture {
     }, name + " expected underlying clicks=" + expectedClicks, 1500);
     t.result.putString(name, "one down/up at " + x + "," + y + "; underlying taps " + before + " -> " + expected);
     if (running == null)
-      t.await(() -> t.window(null) == null ? true : null, name + " dismissed by a single tap", 1800);
+      t.check(t.window(null) != null, name + " tap unexpectedly dismissed bar");
     else
       t.observe(name + " still running", running, type);
     SystemClock.sleep(250);
     AccessibilityNodeInfo stable = pressable();
     t.check(stable != null && count(stable) == expected, name + " did not keep exact underlying click count");
+  }
+  private void swipeAway(String name) throws Exception {
+    OverlayMatrix.Observed bar = t.await(() -> t.window(null), name + " visible", 2000);
+    inject(bar.area.centerX(), bar.area.bottom - 2, bar.area.top);
+    t.await(() -> t.window(null) == null ? true : null, name + " swipe dismissed bar", 1800);
   }
   private void show(String id, String text, int type) throws Exception {
     t.listen.invoke(null, t.ctx, id, "Synthetic test press");
@@ -144,23 +149,27 @@ final class DismissGesture {
       t.external = true;
       t.observe("workingAcrossApps", waiting, type);
       tapAndCheck("activeOutsideTap", false, 1, waiting, type);
-      tapAndCheck("activeInsideTap", true, 1, waiting, type);
+      tapAndCheck("activeInsideTap", true, 0, waiting, type);
       SystemClock.sleep(5300);
       t.observe("stillWorkingAfterResultLifetime", waiting, type);
       t.walletMenu(true);
       t.observe("workingDuringWalletNavigation", waiting, type);
       t.walletMenu(false);
       t.observe("workingAfterWalletNavigation", waiting, type);
+      swipeAway("dismissExecutingCommand");
+      late(a, active);
+      a += "-next";
+      show(a, "Synthetic next command", type);
       String next = "Checking the selected destination";
       t.update.invoke(t.bridge, a, active, next);
       t.observe("progressChanged", next, type);
       t.update.invoke(t.bridge, a, "result", "Synthetic command finished");
       t.observe("completed", "Synthetic command finished", type);
-      tapAndCheck("dismissFinishedResult", false, 1);
+      swipeAway("dismissFinishedResult");
       late(a, active);
 
       show(b, "Synthetic second recording", type);
-      tapAndCheck("dismissEarlyTranscript", false, 1);
+      swipeAway("dismissEarlyTranscript");
       t.update.invoke(t.bridge, b, active, waiting);
       t.observe("admittedAfterTranscriptDismissal", waiting, type);
       t.update.invoke(t.bridge, b, "error", "Synthetic command stopped");
@@ -178,7 +187,7 @@ final class DismissGesture {
       t.observe("clarificationStillAnswerable", question, type);
       t.update.invoke(t.bridge, c, active, "Stale synthetic progress");
       t.observe("staleProgressKeptQuestion", question, type);
-      tapAndCheck("dismissQuestion", false, 1);
+      swipeAway("dismissQuestion");
       late(c, active);
     } finally {
       t.walletMenu(false);
@@ -201,6 +210,7 @@ final class DismissGesture {
       show(a, "First synthetic recording", type);
       if (measureOpacity) OpacityMeasurement.verify(t, type);
       tapAndCheck("outsideTap", false, 1);
+      swipeAway("dismissTranscript");
       feedback("feedbackDismissed", a, true);
       feedback("feedbackSavedAliasBeforeStart", a + "-saved", true);
       late(a, "partial");
@@ -223,7 +233,8 @@ final class DismissGesture {
       show(b, "Second synthetic recording", type);
       feedback("feedbackVisible", b, true);
       feedback("feedbackNeverShown", b + "-unrelated", false);
-      tapAndCheck("insideTap", true, 1);
+      tapAndCheck("insideTap", true, 0);
+      swipeAway("insideSwipe");
       late(b, "partial");
       show(c, "Third synthetic recording", type);
     } finally {

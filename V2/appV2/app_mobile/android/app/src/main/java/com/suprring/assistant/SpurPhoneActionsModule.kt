@@ -129,11 +129,11 @@ class SpurPhoneActionsModule(private val context: ReactApplicationContext) : Rea
     runCommand(promise) { agent.act(session, element, action, value) }
 
   @ReactMethod
-  fun captureMapWindow(session: String, promise: Promise) = runCommand(promise) { agent.captureMap(session) }
+  fun captureAppWindow(session: String, promise: Promise) = runCommand(promise) { agent.captureApp(session) }
 
   @ReactMethod
-  fun tapMapImage(session: String, frame: String, x: Double, y: Double, promise: Promise) =
-    runCommand(promise) { agent.tapMap(session, frame, x, y) }
+  fun tapAppImage(session: String, frame: String, x: Double, y: Double, promise: Promise) =
+    runCommand(promise) { agent.tapApp(session, frame, x, y) }
 
   @ReactMethod
   fun closeAgentApp(session: String) { agent.end(session) }

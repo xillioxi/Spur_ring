@@ -280,7 +280,7 @@ export function SiliconFlowChatSettings() {
         {enabled === null
           ? error || 'Checking chat settings…'
           : enabled
-          ? 'Direct chat is on. Spur sends your messages and relevant tool results, including visible app text and requested Amap screenshots during phone tasks, to Poe.'
+          ? 'Direct chat is on. Spur sends your messages and relevant tool results, including visible text and screenshots from the app Spur is controlling during phone tasks, to Poe.'
           : 'Use your Poe API key to chat directly with a model.'}
       </Text>
       {enabled === null ? (

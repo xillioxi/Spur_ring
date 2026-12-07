@@ -67,15 +67,15 @@ class SpurAppControlService : AccessibilityService() {
 
   internal fun activePackage() = foregroundAppRoot()?.packageName?.toString()
 
-  internal fun setAgentPackage(pkg: String?) = configureWindows(pkg, pkg == ControlledApp.AMAP.pkg)
+  internal fun setAgentPackage(pkg: String?) = configureWindows(pkg, pkg != null)
 
   internal fun setWalletNavigationPackage(pkg: String?) = configureWindows(pkg, pkg != null)
 
-  private fun configureWindows(pkg: String?, walletNavigation: Boolean) {
+  private fun configureWindows(pkg: String?, retrieveWindows: Boolean) {
     val info = serviceInfo ?: return
     info.packageNames = (ControlledApp.entries.map { it.pkg } + PayerWallet.ALIPAY.pkg + listOfNotNull(pkg)).distinct().toTypedArray()
     val interactive = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-    info.flags = if (walletNavigation) info.flags or interactive else info.flags and interactive.inv()
+    info.flags = if (retrieveWindows) info.flags or interactive else info.flags and interactive.inv()
     serviceInfo = info
   }
 

@@ -373,8 +373,8 @@ public final class OverlayMatrix extends Instrumentation {
       return v != null && v.type == type ? v : null;
     }, phase + " attached word view, window type " + type, 4200);
     int required = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-    check((o.flags & required) == required, "Overlay intercepted input");
+        | ("1.0.36".equals(result.getString("version")) ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+    check((o.flags & required) == required, "Overlay must preserve underlying app focus and outside input");
     if (external) {
       await(()
                 -> painted(o.area) ? true : null,
